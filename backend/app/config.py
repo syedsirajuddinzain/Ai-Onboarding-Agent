@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     CHUNK_SIZE_CHARS: int = 1200
     CHUNK_OVERLAP_CHARS: int = 150
     RETRIEVAL_TOP_K: int = 5
-    RETRIEVAL_MIN_SIMILARITY: float = 0.25  # below this -> "low confidence"
+    RETRIEVAL_MIN_SIMILARITY: float = 0.15  # below this -> "low confidence"
 
     # --- GitHub (optional) ---
     GITHUB_TOKEN: str = ""

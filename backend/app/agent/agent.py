@@ -46,6 +46,17 @@ class AgentResult:
     tool_calls: list[dict] = field(default_factory=list)
 
 
+_GREETING_PATTERNS = re.compile(
+    r"^(hi|hello|hey|greetings|good\s*(morning|afternoon|evening)|yo|howdy|sup|help)[\s!.]*$|"
+    r"\b(who are you|what can you do|how can you help|help me|how do you work|what are your capabilities)\b",
+    re.I,
+)
+
+_POLICY_MARKERS = re.compile(
+    r"\b(policy|handbook|rules|guidelines?|process|procedure|how to apply|eligibility|terms|documentation)\b",
+    re.I,
+)
+
 _ACCESS_PATTERNS = [
     (re.compile(r"\bvpn\b", re.I), TicketCategory.VPN_ACCESS, "VPN Access"),
     (re.compile(r"\bgithub\b.*\baccess\b|\baccess\b.*\bgithub\b", re.I), TicketCategory.GITHUB_ACCESS, "GitHub Access"),
@@ -54,22 +65,46 @@ _ACCESS_PATTERNS = [
 ]
 
 _ONBOARDING_PATTERNS = re.compile(
-    r"onboarding progress|what should i (do|learn) (next|today)|my (next )?task", re.I
+    r"\bonboarding(\s*(progress|status|tasks?))?\b|"
+    r"\bwhat should i (do|learn) (next|today)\b|"
+    r"\bmy (next\s+)?task\b",
+    re.I,
 )
 _LEAVE_PATTERNS = re.compile(
-    r"how many (casual|sick|earned|annual|remaining)?\s*leaves?\s*(do i have|left|remaining|balance)|my (leave|leaves|vacation)\s*balance", re.I
+    r"\b(how many|check|my|remaining|available)?\s*(casual|sick|earned|annual|vacation)?\s*leaves?\s*(balance|left|remaining|status|quota|do i have)?\b|"
+    r"^(my\s+)?leaves?$|"
+    r"\b(leave\s*balance|vacation\s*balance|time\s*off\s*balance)\b",
+    re.I,
 )
 _ATTENDANCE_PATTERNS = re.compile(
-    r"did i clock in|my attendance|clock.*status|when did i check in|today's attendance", re.I
+    r"\b(did i|have i|am i)\s*(clock|check|punched)\s*(in|out)|"
+    r"\b(my\s+)?attendance\b|"
+    r"\bclock\s*(in|out)\s*(status|time)?\b|"
+    r"\bcheck\s*in\s*status\b|"
+    r"^attendance$",
+    re.I,
 )
 _PAYROLL_PATTERNS = re.compile(
-    r"my salary|my payslip|my compensation|how much do i make|net salary|my pay", re.I
+    r"\b(my\s+)?(salary|payslip|compensation|pay\s*slip|net\s*pay|net\s*salary|take\s*home|earnings)\b|"
+    r"\bhow much (do i make|is my pay|is my salary)\b|"
+    r"^salary$|^payslip$",
+    re.I,
 )
 _ASSET_PATTERNS = re.compile(
-    r"my (laptop|macbook|assets|hardware|devices|equipment)|what device", re.I
+    r"\b(my\s+)?(laptop|macbook|hardware|assets|devices|equipment|yubikey|security\s*key)\b|"
+    r"\bwhat (laptop|device|hardware|machine)\b|"
+    r"^(my\s+)?assets$",
+    re.I,
 )
-_PROFILE_PATTERNS = re.compile(r"my (profile|manager|team|department|job title)", re.I)
-_PROJECT_PATTERNS = re.compile(r"what project am i|my project", re.I)
+_PROFILE_PATTERNS = re.compile(
+    r"\b(my\s+)?(profile|manager|team|department|job\s*title|joining\s*date)\b|"
+    r"\bwho is my manager\b|\bwho am i\b",
+    re.I,
+)
+_PROJECT_PATTERNS = re.compile(
+    r"\bwhat project (am i|do i)|(my\s+)?project\b",
+    re.I,
+)
 _CODE_PATTERNS = re.compile(
     r"where is .* implemented|which repository|what branch|who owns .*(service|repo)|pull request process|jwt|codebase",
     re.I,
@@ -78,27 +113,42 @@ _MESSAGE_PATTERNS = re.compile(r"what changed|recent(ly)? (in|on) (staging|produ
 
 
 def classify_intent(text: str) -> str:
-    if _LEAVE_PATTERNS.search(text):
-        return "leave_balance"
-    if _ATTENDANCE_PATTERNS.search(text):
-        return "attendance"
-    if _PAYROLL_PATTERNS.search(text):
-        return "payroll"
-    if _ASSET_PATTERNS.search(text):
-        return "assets"
-    if _ONBOARDING_PATTERNS.search(text):
-        return "onboarding"
-    if _PROFILE_PATTERNS.search(text):
-        return "profile"
-    if _PROJECT_PATTERNS.search(text):
-        return "project"
-    if _CODE_PATTERNS.search(text):
-        return "code"
-    if _MESSAGE_PATTERNS.search(text):
-        return "messages"
+    clean = text.strip()
+
+    # 1. Greetings & general assistant capabilities
+    if _GREETING_PATTERNS.search(clean):
+        return "greeting"
+
+    # 2. Access / Hardware requests
     for pattern, _cat, _label in _ACCESS_PATTERNS:
-        if pattern.search(text) and re.search(r"\bneed\b|\brequest\b|\bcan i get\b|\bplease\b", text, re.I):
+        if pattern.search(clean) and re.search(r"\bneed\b|\brequest\b|\bcan i get\b|\bplease\b", clean, re.I):
             return "access_request"
+
+    # 3. If query explicitly mentions policy/rules/handbook, route to knowledge RAG unless it's strictly a balance check
+    is_policy_query = bool(_POLICY_MARKERS.search(clean))
+
+    if not is_policy_query:
+        if _LEAVE_PATTERNS.search(clean):
+            return "leave_balance"
+        if _ATTENDANCE_PATTERNS.search(clean):
+            return "attendance"
+        if _PAYROLL_PATTERNS.search(clean):
+            return "payroll"
+        if _ASSET_PATTERNS.search(clean):
+            return "assets"
+
+    # Profile & project lookups
+    if _PROFILE_PATTERNS.search(clean):
+        return "profile"
+    if _PROJECT_PATTERNS.search(clean):
+        return "project"
+    if _ONBOARDING_PATTERNS.search(clean):
+        return "onboarding"
+    if _CODE_PATTERNS.search(clean):
+        return "code"
+    if _MESSAGE_PATTERNS.search(clean):
+        return "messages"
+
     return "knowledge"
 
 
@@ -120,6 +170,33 @@ def _resolve_reference_query(text: str, conversation: Conversation | None) -> st
 def run_agent(db: Session, *, user: User, message_text: str, conversation: Conversation | None = None) -> AgentResult:
     intent = classify_intent(message_text)
     tool_calls: list[dict] = []
+
+    if intent == "greeting":
+        greeting_text = (
+            "👋 **Hello! I'm Nexora AI — your intelligent onboarding and enterprise HRMS assistant.**\n\n"
+            "I'm here to help you navigate company policies, engineering practices, and your personal workplace records. Here is what I can do:\n\n"
+            "**1. 🏢 Personal HRMS & Workplace Records** *(Direct Database Access)*\n"
+            "• **Leave Balances**: *\"How many leaves do I have left?\"* or *\"My leaves\"*\n"
+            "• **Attendance**: *\"Did I clock in today?\"* or *\"My attendance record\"*\n"
+            "• **Payroll & Payslips**: *\"What is my monthly salary?\"* or *\"Show my payslip breakdown\"*\n"
+            "• **Company Assets**: *\"What laptop and hardware are assigned to me?\"*\n"
+            "• **Profile & Team**: *\"Who is my manager?\"* or *\"What project am I assigned to?\"*\n\n"
+            "**2. 📚 Company Knowledge Base & Policies** *(Hybrid RAG Vector Search)*\n"
+            "• *\"What is the company leave policy?\"*\n"
+            "• *\"What are the rules for Remote / WFH attendance?\"*\n"
+            "• *\"How does our Git workflow and code review process work?\"*\n"
+            "• *\"Explain the payment service architecture and JWT authentication\"*\n\n"
+            "**3. 🎫 Automated IT & Support Requests**\n"
+            "• *\"I need VPN access\"* or *\"Request GitHub access\"*\n\n"
+            "How can I assist you today?"
+        )
+        tool_calls.append({"tool": "assistant_guide", "args": {}, "result": "ready"})
+        return AgentResult(
+            text=greeting_text,
+            category=QuestionCategory.OTHER,
+            confidence=1.0,
+            tool_calls=tool_calls,
+        )
 
     if intent == "leave_balance":
         result = get_my_leave_balances(db, user)

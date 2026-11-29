@@ -7,6 +7,8 @@ def init_database_sync():
     """Initializes database tables and seeds demo data in the background."""
     from app.database import engine, Base, SessionLocal
     from app.models.org import User
+    from app.models.documents import Document
+    from app.models.hrms import LeaveType
     from app.seed import seed
     from app.seed_hrms import seed_hrms_data
 
@@ -27,18 +29,30 @@ def init_database_sync():
         db = SessionLocal()
         try:
             has_users = db.scalar(select(User).limit(1))
-            if not has_users:
-                logger.info("Database is empty. Populating demo employees, documents & HRMS records...")
+            has_docs = db.scalar(select(Document).limit(1))
+            has_hrms = db.scalar(select(LeaveType).limit(1))
+
+            logger.info("Database check: has_users=%s, has_docs=%s, has_hrms=%s", bool(has_users), bool(has_docs), bool(has_hrms))
+
+            if not has_users or not has_docs:
+                logger.info("Seeding core demo employees and documents (idempotent)...")
                 seed()
-                seed_hrms_data()
-                logger.info("Database successfully seeded!")
             else:
-                logger.info("Database already contains data. Ready.")
+                logger.info("Users and documents already present in database.")
+
+            if not has_hrms:
+                logger.info("Seeding HRMS data (leaves, attendance, payroll, assets)...")
+                seed_hrms_data()
+            else:
+                logger.info("HRMS data already present in database.")
+
+            logger.info("Database initialization and seed verification complete.")
         finally:
             db.close()
     except Exception as e:
         logger.warning(
-            "Could not connect to PostgreSQL database: %s\n"
+            "Could not connect to or initialize PostgreSQL database: %s\n"
             "--> If you are deployed on Render, add the 'DATABASE_URL' environment variable in your Render settings.",
             e
         )
+

@@ -72,32 +72,38 @@ def retrieve(db: Session, *, query: str, user: User, top_k: int | None = None) -
 
     # 2. SPARSE RETRIEVAL: PostgreSQL Full-Text Search (Lexical Matching)
     clean_query = query.strip()
-    sparse_stmt = (
-        select(
-            DocumentChunk,
-            DocumentVersion,
-            Document,
-            func.ts_rank_cd(
-                func.to_tsvector("english", DocumentChunk.content),
-                func.plainto_tsquery("english", clean_query),
-            ).label("rank_score"),
-        )
-        .join(DocumentVersion, DocumentChunk.version_id == DocumentVersion.id)
-        .join(Document, DocumentVersion.document_id == Document.id)
-        .where(DocumentVersion.is_current.is_(True))
-        .where(Document.id.in_(visible_doc_ids))
-        .where(
-            func.to_tsvector("english", DocumentChunk.content).op("@@")(
-                func.plainto_tsquery("english", clean_query)
+    sparse_rows = []
+    if clean_query:
+        try:
+            sparse_stmt = (
+                select(
+                    DocumentChunk,
+                    DocumentVersion,
+                    Document,
+                    func.ts_rank_cd(
+                        func.to_tsvector("english", DocumentChunk.content),
+                        func.plainto_tsquery("english", clean_query),
+                    ).label("rank_score"),
+                )
+                .join(DocumentVersion, DocumentChunk.version_id == DocumentVersion.id)
+                .join(Document, DocumentVersion.document_id == Document.id)
+                .where(DocumentVersion.is_current.is_(True))
+                .where(Document.id.in_(visible_doc_ids))
+                .where(
+                    func.to_tsvector("english", DocumentChunk.content).op("@@")(
+                        func.plainto_tsquery("english", clean_query)
+                    )
+                )
+                .order_by(func.ts_rank_cd(
+                    func.to_tsvector("english", DocumentChunk.content),
+                    func.plainto_tsquery("english", clean_query),
+                ).desc())
+                .limit(top_k * 2)
             )
-        )
-        .order_by(func.ts_rank_cd(
-            func.to_tsvector("english", DocumentChunk.content),
-            func.plainto_tsquery("english", clean_query),
-        ).desc())
-        .limit(top_k * 2)
-    )
-    sparse_rows = db.execute(sparse_stmt).all()
+            sparse_rows = db.execute(sparse_stmt).all()
+        except Exception:
+            # Fall back to dense semantic results if tsquery has unparseable terms
+            sparse_rows = []
 
     # 3. RECIPROCAL RANK FUSION (RRF) with constant k = 60
     # score = 1/(60 + dense_rank) + 1/(60 + sparse_rank)
@@ -130,6 +136,14 @@ def retrieve(db: Session, *, query: str, user: User, top_k: int | None = None) -
                 "rrf_score": sparse_rrf,
                 "similarity": min(0.9, 0.4 + float(rank_score) * 0.5),
             }
+
+    # Title keyword alignment boost
+    query_words = [w.lower() for w in clean_query.split() if len(w) > 3]
+    for item in fused_scores.values():
+        doc_title_lower = item["document"].title.lower()
+        if any(w in doc_title_lower for w in query_words):
+            item["rrf_score"] += 0.05
+            item["similarity"] = min(1.0, item["similarity"] + 0.1)
 
     # Sort by fused RRF score descending
     sorted_items = sorted(fused_scores.values(), key=lambda x: x["rrf_score"], reverse=True)[:top_k]

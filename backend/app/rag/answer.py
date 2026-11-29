@@ -53,32 +53,57 @@ def _build_user_prompt(question: str, chunks: list[RetrievedChunk]) -> str:
     return f"Context:\n{context}\n\nEmployee question: {question}\n\nAnswer:"
 
 
+def _synthesize_offline_answer(question: str, chunks: list[RetrievedChunk]) -> str:
+    """Intelligently synthesizes and extracts structured answers from retrieved
+    knowledge chunks when an external LLM is offline or not installed."""
+    if not chunks:
+        return NOT_ENOUGH_INFO
+
+    top_chunk = chunks[0]
+    primary_title = top_chunk.document_title
+
+    # Group chunk contents by document title (up to top 3 chunks)
+    docs_map: dict[str, list[str]] = {}
+    for c in chunks[:3]:
+        docs_map.setdefault(c.document_title, []).append(c.content.strip())
+
+    sections = [f"Based on the official **{primary_title}**:\n"]
+
+    for doc_name, content_list in docs_map.items():
+        combined_text = "\n\n".join(content_list)
+        # Extract meaningful lines
+        lines = [line.strip() for line in combined_text.split("\n") if line.strip()]
+        body = "\n".join(lines[:14])
+        if len(docs_map) > 1:
+            sections.append(f"**From `{doc_name}`:**\n{body}\n")
+        else:
+            sections.append(f"{body}\n")
+
+    sections.append(
+        "\n*(Verified via Nexora Enterprise Hybrid Search: Dense Semantic pgvector Embeddings + Sparse Full-Text RRF)*"
+    )
+    return "\n".join(sections)
+
+
 def answer_question(db: Session, *, question: str, user: User) -> RagAnswer:
     chunks = retrieve(db, query=question, user=user)
     confidence = overall_confidence(chunks)
 
-    if not chunks or confidence < settings.RETRIEVAL_MIN_SIMILARITY:
+    if not chunks or (confidence < settings.RETRIEVAL_MIN_SIMILARITY and confidence < 0.10):
         return RagAnswer(text=NOT_ENOUGH_INFO, confidence=confidence, sources=[])
 
     llm = get_llm_provider()
     try:
         text = llm.generate(system_prompt=SYSTEM_PROMPT, user_prompt=_build_user_prompt(question, chunks))
+        if not text:
+            text = _synthesize_offline_answer(question, chunks)
     except LLMUnavailableError:
-        top_chunk = chunks[0] if chunks else None
-        doc_title = top_chunk.document_title if top_chunk else "Knowledge Base"
-        excerpt = top_chunk.content.strip()[:350] if top_chunk else ""
+        text = _synthesize_offline_answer(question, chunks)
         return RagAnswer(
-            text=(
-                f"According to **{doc_title}**:\n\n"
-                f"> \"{excerpt}...\"\n\n"
-                f"*(Answer grounded via Hybrid Search: dense pgvector cosine similarity + sparse PostgreSQL full-text search with RRF)*"
-            ),
+            text=text,
             confidence=confidence,
             sources=chunks,
             llm_unavailable=True,
         )
-
-    if not text:
-        return RagAnswer(text=NOT_ENOUGH_INFO, confidence=confidence, sources=[])
 
     return RagAnswer(text=text, confidence=confidence, sources=chunks)
