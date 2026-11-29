@@ -53,6 +53,7 @@ RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTr
 # Copy backend application source and knowledge documents
 COPY backend/ ./
 COPY data/ ./data/
+COPY data/ /data/
 
 # Copy built frontend assets into static_frontend for unified single-service hosting
 COPY --from=frontend-builder /build/frontend/dist ./static_frontend

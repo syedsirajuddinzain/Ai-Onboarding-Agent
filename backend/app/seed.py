@@ -28,8 +28,20 @@ from app.services.onboarding import assign_onboarding_from_template
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("seed")
 
-DATA_DOCS_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "data", "documents")
-DATA_DOCS_DIR = os.path.normpath(DATA_DOCS_DIR)
+def _find_data_docs_dir():
+    candidates = [
+        os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "data", "documents")),
+        os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "data", "documents")),
+        os.path.normpath(os.path.join(os.getcwd(), "data", "documents")),
+        "/app/data/documents",
+        "/data/documents",
+    ]
+    for c in candidates:
+        if os.path.isdir(c) and os.path.exists(os.path.join(c, "hr", "leave_policy_v1.md")):
+            return c
+    return candidates[0]
+
+DATA_DOCS_DIR = _find_data_docs_dir()
 
 DEMO_PASSWORD = "Nexora@Demo123"
 
