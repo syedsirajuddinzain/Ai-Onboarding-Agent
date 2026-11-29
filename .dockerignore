@@ -1,0 +1,17 @@
+node_modules
+**/node_modules
+venv
+**/venv
+__pycache__
+**/__pycache__
+.git
+.gitignore
+.env
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+dist
+frontend/dist
+.DS_Store
+Thumbs.db
