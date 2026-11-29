@@ -118,11 +118,11 @@ export default function AttendancePage() {
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full lg:w-auto">
             {!isCheckedIn ? (
               <>
-                <div className="flex rounded-lg border border-paper-200 bg-white p-1">
+                <div className="grid grid-cols-3 rounded-lg border border-paper-200 bg-white p-1">
                   <button
                     type="button"
                     onClick={() => setSelectedMode('OFFICE')}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition ${
+                    className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition ${
                       selectedMode === 'OFFICE' ? 'bg-ink-900 text-white' : 'text-ink-600 hover:text-ink-900'
                     }`}
                   >
@@ -131,7 +131,7 @@ export default function AttendancePage() {
                   <button
                     type="button"
                     onClick={() => setSelectedMode('REMOTE')}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition ${
+                    className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition ${
                       selectedMode === 'REMOTE' ? 'bg-ink-900 text-white' : 'text-ink-600 hover:text-ink-900'
                     }`}
                   >
@@ -140,7 +140,7 @@ export default function AttendancePage() {
                   <button
                     type="button"
                     onClick={() => setSelectedMode('HYBRID')}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition ${
+                    className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition ${
                       selectedMode === 'HYBRID' ? 'bg-ink-900 text-white' : 'text-ink-600 hover:text-ink-900'
                     }`}
                   >

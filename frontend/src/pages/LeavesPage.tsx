@@ -146,7 +146,7 @@ export default function LeavesPage() {
       )}
 
       {/* Tabs */}
-      <div className="flex items-center gap-3 border-b border-paper-200 pt-2">
+      <div className="flex items-center gap-3 border-b border-paper-200 pt-2 overflow-x-auto pb-0.5">
         <button
           onClick={() => setActiveTab('my_leaves')}
           className={`pb-3 px-2 text-sm font-medium transition border-b-2 flex items-center gap-2 ${
@@ -311,7 +311,7 @@ export default function LeavesPage() {
       {/* Apply Leave Modal */}
       {showApplyModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full p-6 border border-paper-200 animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full p-4 sm:p-6 border border-paper-200 animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-paper-200">
               <h3 className="font-display font-semibold text-lg text-ink-900">Apply for Time Off</h3>
               <button

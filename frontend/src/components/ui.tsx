@@ -7,12 +7,12 @@ export function Card({ children, className = '' }: { children: ReactNode; classN
 
 export function PageHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
   return (
-    <div className="flex items-start justify-between mb-6">
-      <div>
-        <h1 className="font-display text-2xl font-semibold text-ink-900">{title}</h1>
-        {subtitle && <p className="text-sm text-ink-400 mt-1">{subtitle}</p>}
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
+      <div className="min-w-0">
+        <h1 className="font-display text-xl sm:text-2xl font-semibold text-ink-900 break-words">{title}</h1>
+        {subtitle && <p className="text-xs sm:text-sm text-ink-400 mt-1">{subtitle}</p>}
       </div>
-      {action}
+      {action && <div className="shrink-0 flex items-center">{action}</div>}
     </div>
   )
 }

@@ -204,16 +204,16 @@ export default function AssistantPage() {
   }
 
   return (
-    <div className="flex flex-col h-[calc(100vh-4rem)]">
+    <div className="flex flex-col h-[calc(100dvh-7.5rem)] md:h-[calc(100vh-4rem)]">
       <PageHeader
         title="Dual-Brain AI Assistant"
         subtitle="Intelligently routes between live transactional HR tables (SQL) and verified policy documents (Hybrid Vector/FTS RAG)."
       />
 
       <Card className="flex-1 flex flex-col overflow-hidden shadow-sm">
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-6 space-y-4 sm:space-y-6">
           {turns.length === 0 && (
-            <div className="h-full flex flex-col items-center justify-center text-center px-8">
+            <div className="h-full flex flex-col items-center justify-center text-center px-3 sm:px-8">
               <div className="w-12 h-12 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-500 mb-4">
                 <Sparkles size={24} />
               </div>
@@ -239,10 +239,10 @@ export default function AssistantPage() {
 
           {turns.map((turn) => (
             <div key={turn.id} className={`flex ${turn.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-              <div className={`max-w-[80%] ${turn.role === 'user' ? '' : 'w-full'}`}>
+              <div className={`max-w-[90%] sm:max-w-[80%] ${turn.role === 'user' ? '' : 'w-full'}`}>
                 {/* Message Bubble */}
                 <div
-                  className={`rounded-2xl px-5 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
+                  className={`rounded-2xl px-3.5 sm:px-5 py-2.5 sm:py-3 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap ${
                     turn.role === 'user'
                       ? 'bg-ink-900 text-paper-50'
                       : 'bg-paper-100 text-ink-900 border border-paper-200/80'
@@ -352,20 +352,20 @@ export default function AssistantPage() {
           <div ref={bottomRef} />
         </div>
 
-        <form onSubmit={handleSubmit} className="border-t border-paper-200 p-4 flex gap-2 bg-white">
+        <form onSubmit={handleSubmit} className="border-t border-paper-200 p-2.5 sm:p-4 flex gap-2 bg-white">
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask about your leaves, payslips, attendance, or any company policy..."
-            className="flex-1 rounded-lg border border-paper-200 px-4 py-2.5 text-sm outline-none focus:border-wire-500 transition"
+            placeholder="Ask about leaves, salary, attendance..."
+            className="flex-1 rounded-lg border border-paper-200 px-3 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm outline-none focus:border-wire-500 transition"
           />
           <button
             type="submit"
             disabled={loading || !input.trim()}
-            className="rounded-lg bg-ink-900 text-paper-50 px-5 py-2.5 hover:bg-ink-800 transition disabled:opacity-50 flex items-center gap-1.5 text-sm font-medium"
+            className="rounded-lg bg-ink-900 text-paper-50 px-3.5 sm:px-5 py-2 sm:py-2.5 hover:bg-ink-800 transition disabled:opacity-50 flex items-center gap-1.5 text-xs sm:text-sm font-medium shrink-0"
           >
-            <Send size={15} />
-            <span>Send</span>
+            <Send size={14} />
+            <span className="hidden sm:inline">Send</span>
           </button>
         </form>
       </Card>

@@ -92,7 +92,7 @@ export default function OrgChartPage() {
                   <div key={root.id} className="space-y-6">
                     {/* Level 1: Executive / Root */}
                     <div className="flex justify-center">
-                      <div className="w-80 bg-ink-950 text-white p-5 rounded-2xl shadow-md border border-ink-800 text-center relative">
+                      <div className="w-full max-w-xs sm:max-w-sm bg-ink-950 text-white p-5 rounded-2xl shadow-md border border-ink-800 text-center relative">
                         <div className="w-12 h-12 rounded-full bg-amber-500 text-ink-950 font-display font-bold text-base flex items-center justify-center mx-auto mb-2">
                           {root.name.slice(0, 1)}
                         </div>
@@ -109,14 +109,14 @@ export default function OrgChartPage() {
                     {directReports.length > 0 && (
                       <div className="relative pt-6">
                         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-0.5 h-6 bg-paper-300" />
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-8">
                           {directReports.map((mgr) => {
                             const subReports = getSubordinates(mgr.id)
                             return (
                               <div key={mgr.id} className="space-y-4">
-                                <Card className="p-5 border-wire-500/30 hover:shadow-md transition">
+                                <Card className="p-4 sm:p-5 border-wire-500/30 hover:shadow-md transition">
                                   <div className="flex items-center gap-3">
-                                    <div className="w-10 h-10 rounded-full bg-wire-500/10 text-wire-600 font-display font-bold text-sm flex items-center justify-center">
+                                    <div className="w-10 h-10 rounded-full bg-wire-500/10 text-wire-600 font-display font-bold text-sm flex items-center justify-center shrink-0">
                                       {mgr.name.slice(0, 1)}
                                     </div>
                                     <div className="min-w-0 flex-1">
@@ -132,7 +132,7 @@ export default function OrgChartPage() {
 
                                 {/* Level 3: Individual Contributors */}
                                 {subReports.length > 0 && (
-                                  <div className="pl-6 border-l-2 border-paper-200 space-y-2">
+                                  <div className="pl-3 sm:pl-6 border-l-2 border-paper-200 space-y-2">
                                     {subReports.map((sub) => (
                                       <Card key={sub.id} className="p-3.5 hover:bg-paper-50 transition">
                                         <div className="flex items-center justify-between">
