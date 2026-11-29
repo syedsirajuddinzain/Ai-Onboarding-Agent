@@ -1,5 +1,7 @@
 import os
+import asyncio
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,6 +9,7 @@ from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
+from app.db_init import init_database_sync
 from app.api import (
     auth, employees, documents, chat, onboarding, tickets,
     analytics, knowledge_health, audit_logs, messages, health, hrms
@@ -15,7 +18,13 @@ from app.api import (
 logging.basicConfig(level=logging.INFO)
 settings = get_settings()
 
-app = FastAPI(title=settings.APP_NAME)
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Bind port immediately, then initialize/seed database in background thread
+    asyncio.create_task(asyncio.to_thread(init_database_sync))
+    yield
+
+app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)
 
 # Allow all origins (localhost, Vercel, Render) with regex support
 app.add_middleware(
