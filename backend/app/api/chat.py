@@ -1,4 +1,7 @@
+import json
+import asyncio
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -76,6 +79,90 @@ def chat(payload: ChatRequest, db: Session = Depends(get_db), user: User = Depen
         confidence=result.confidence,
         sources=sources_out,
         tool_calls=result.tool_calls,
+    )
+
+
+@router.post("/chat/stream")
+def chat_stream(payload: ChatRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Server-Sent Events (SSE) streaming chat endpoint."""
+    if payload.conversation_id:
+        conversation = db.get(Conversation, payload.conversation_id)
+        if not conversation or conversation.user_id != user.id:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+    else:
+        conversation = Conversation(user_id=user.id, title=payload.message[:60])
+        db.add(conversation)
+        db.flush()
+
+    user_msg = Message(conversation_id=conversation.id, role="user", content=payload.message)
+    db.add(user_msg)
+    db.flush()
+
+    result = run_agent(db, user=user, message_text=payload.message, conversation=conversation)
+
+    assistant_msg = Message(
+        conversation_id=conversation.id,
+        role="assistant",
+        content=result.text,
+        category=result.category,
+        confidence=result.confidence,
+        tool_calls=serialize_tool_calls(result.tool_calls),
+    )
+    db.add(assistant_msg)
+    db.flush()
+
+    sources_out = []
+    for s in result.sources:
+        ms = MessageSource(
+            message_id=assistant_msg.id,
+            document_id=s.document_id,
+            document_version_id=s.version_id,
+            chunk_id=s.chunk_id,
+            title=s.document_title,
+            snippet=s.content[:400],
+            similarity=s.similarity,
+        )
+        db.add(ms)
+        sources_out.append({"document_id": s.document_id, "title": s.document_title, "snippet": s.content[:400], "similarity": s.similarity})
+
+    conversation_id_str = str(conversation.id)
+    assistant_msg_id_str = str(assistant_msg.id)
+    category_str = result.category.value
+    confidence_val = result.confidence
+    tool_calls_list = list(result.tool_calls)
+    result_text = result.text
+
+    db.commit()
+    log_action(db, user=user, action="ASK_QUESTION_STREAM", resource=payload.message[:100], success=True)
+
+    def event_generator():
+        # Emit tool calls
+        yield f"event: tools\ndata: {json.dumps({'tool_calls': tool_calls_list})}\n\n".encode("utf-8")
+
+        # Stream text in chunks
+        words = result_text.split(" ")
+        for i, word in enumerate(words):
+            chunk = word + (" " if i < len(words) - 1 else "")
+            yield f"event: token\ndata: {json.dumps({'token': chunk})}\n\n".encode("utf-8")
+
+        # Emit final payload
+        final_payload = {
+            "conversation_id": conversation_id_str,
+            "message_id": assistant_msg_id_str,
+            "category": category_str,
+            "confidence": confidence_val,
+            "sources": sources_out,
+        }
+        yield f"event: done\ndata: {json.dumps(final_payload)}\n\n".encode("utf-8")
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 

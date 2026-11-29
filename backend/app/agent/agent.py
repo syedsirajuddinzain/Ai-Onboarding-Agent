@@ -25,6 +25,12 @@ from app.agent.tools.github import search_github
 from app.agent.tools.messages import search_messages
 from app.agent.tools.onboarding import get_onboarding_progress
 from app.agent.tools.tickets import create_ticket, create_access_request
+from app.agent.tools.hrms import (
+    get_my_leave_balances,
+    get_my_attendance_record,
+    get_my_compensation,
+    get_my_assigned_assets,
+)
 from app.models.enums import QuestionCategory, TicketCategory
 from app.models.conversations import Conversation
 from app.models.org import User
@@ -50,6 +56,18 @@ _ACCESS_PATTERNS = [
 _ONBOARDING_PATTERNS = re.compile(
     r"onboarding progress|what should i (do|learn) (next|today)|my (next )?task", re.I
 )
+_LEAVE_PATTERNS = re.compile(
+    r"how many (casual|sick|earned|annual|remaining)?\s*leaves?\s*(do i have|left|remaining|balance)|my (leave|leaves|vacation)\s*balance", re.I
+)
+_ATTENDANCE_PATTERNS = re.compile(
+    r"did i clock in|my attendance|clock.*status|when did i check in|today's attendance", re.I
+)
+_PAYROLL_PATTERNS = re.compile(
+    r"my salary|my payslip|my compensation|how much do i make|net salary|my pay", re.I
+)
+_ASSET_PATTERNS = re.compile(
+    r"my (laptop|macbook|assets|hardware|devices|equipment)|what device", re.I
+)
 _PROFILE_PATTERNS = re.compile(r"my (profile|manager|team|department|job title)", re.I)
 _PROJECT_PATTERNS = re.compile(r"what project am i|my project", re.I)
 _CODE_PATTERNS = re.compile(
@@ -60,6 +78,14 @@ _MESSAGE_PATTERNS = re.compile(r"what changed|recent(ly)? (in|on) (staging|produ
 
 
 def classify_intent(text: str) -> str:
+    if _LEAVE_PATTERNS.search(text):
+        return "leave_balance"
+    if _ATTENDANCE_PATTERNS.search(text):
+        return "attendance"
+    if _PAYROLL_PATTERNS.search(text):
+        return "payroll"
+    if _ASSET_PATTERNS.search(text):
+        return "assets"
     if _ONBOARDING_PATTERNS.search(text):
         return "onboarding"
     if _PROFILE_PATTERNS.search(text):
@@ -94,6 +120,46 @@ def _resolve_reference_query(text: str, conversation: Conversation | None) -> st
 def run_agent(db: Session, *, user: User, message_text: str, conversation: Conversation | None = None) -> AgentResult:
     intent = classify_intent(message_text)
     tool_calls: list[dict] = []
+
+    if intent == "leave_balance":
+        result = get_my_leave_balances(db, user)
+        tool_calls.append({"tool": "get_my_leave_balances", "args": {}, "result": result})
+        return AgentResult(
+            text=result.get("formatted", result.get("error", "No balance found")),
+            category=QuestionCategory.HR,
+            confidence=1.0,
+            tool_calls=tool_calls,
+        )
+
+    if intent == "attendance":
+        result = get_my_attendance_record(db, user)
+        tool_calls.append({"tool": "get_my_attendance_record", "args": {}, "result": result})
+        return AgentResult(
+            text=result.get("formatted", result.get("error", "Attendance info not found")),
+            category=QuestionCategory.HR,
+            confidence=1.0,
+            tool_calls=tool_calls,
+        )
+
+    if intent == "payroll":
+        result = get_my_compensation(db, user)
+        tool_calls.append({"tool": "get_my_compensation", "args": {}, "result": result})
+        return AgentResult(
+            text=result.get("formatted", result.get("error", "Compensation info not found")),
+            category=QuestionCategory.HR,
+            confidence=1.0,
+            tool_calls=tool_calls,
+        )
+
+    if intent == "assets":
+        result = get_my_assigned_assets(db, user)
+        tool_calls.append({"tool": "get_my_assigned_assets", "args": {}, "result": result})
+        return AgentResult(
+            text=result.get("formatted", result.get("error", "Asset info not found")),
+            category=QuestionCategory.IT,
+            confidence=1.0,
+            tool_calls=tool_calls,
+        )
 
     if intent == "access_request":
         for pattern, category, label in _ACCESS_PATTERNS:

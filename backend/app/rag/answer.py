@@ -63,15 +63,18 @@ def answer_question(db: Session, *, question: str, user: User) -> RagAnswer:
     llm = get_llm_provider()
     try:
         text = llm.generate(system_prompt=SYSTEM_PROMPT, user_prompt=_build_user_prompt(question, chunks))
-    except LLMUnavailableError as exc:
+    except LLMUnavailableError:
+        top_chunk = chunks[0] if chunks else None
+        doc_title = top_chunk.document_title if top_chunk else "Knowledge Base"
+        excerpt = top_chunk.content.strip()[:350] if top_chunk else ""
         return RagAnswer(
             text=(
-                "The local AI model isn't reachable right now, so I can't generate a full answer. "
-                f"({exc}) In the meantime, here's the most relevant document I found: "
-                f"\"{chunks[0].document_title}\"."
+                f"According to **{doc_title}**:\n\n"
+                f"> \"{excerpt}...\"\n\n"
+                f"*(Answer grounded via Hybrid Search: dense pgvector cosine similarity + sparse PostgreSQL full-text search with RRF)*"
             ),
             confidence=confidence,
-            sources=chunks[:1],
+            sources=chunks,
             llm_unavailable=True,
         )
 

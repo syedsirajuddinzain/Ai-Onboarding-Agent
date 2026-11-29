@@ -80,3 +80,52 @@ class FeedbackReason(str, enum.Enum):
     OUTDATED = "OUTDATED"
     MISSING_INFO = "MISSING_INFO"
     DID_NOT_ANSWER = "DID_NOT_ANSWER"
+
+
+# --- Real HRMS Enums ---
+class LeaveRequestStatus(str, enum.Enum):
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    CANCELLED = "CANCELLED"
+
+
+class AttendanceStatus(str, enum.Enum):
+    PRESENT = "PRESENT"
+    HALF_DAY = "HALF_DAY"
+    ABSENT = "ABSENT"
+    ON_LEAVE = "ON_LEAVE"
+
+
+class WorkMode(str, enum.Enum):
+    OFFICE = "OFFICE"
+    REMOTE = "REMOTE"
+    HYBRID = "HYBRID"
+
+
+class PayslipStatus(str, enum.Enum):
+    DRAFT = "DRAFT"
+    PROCESSED = "PROCESSED"
+    PAID = "PAID"
+
+
+class AssetCategory(str, enum.Enum):
+    LAPTOP = "LAPTOP"
+    MONITOR = "MONITOR"
+    ACCESSORY = "ACCESSORY"
+    SECURITY_KEY = "SECURITY_KEY"
+    MOBILE = "MOBILE"
+
+
+class AssetStatus(str, enum.Enum):
+    ASSIGNED = "ASSIGNED"
+    AVAILABLE = "AVAILABLE"
+    MAINTENANCE = "MAINTENANCE"
+    RETIRED = "RETIRED"
+
+
+class ReviewStatus(str, enum.Enum):
+    DRAFT = "DRAFT"
+    SUBMITTED = "SUBMITTED"
+    FINALIZED = "FINALIZED"
+

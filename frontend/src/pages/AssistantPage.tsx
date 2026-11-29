@@ -1,7 +1,15 @@
 import { useState, useRef, useEffect, type FormEvent } from 'react'
 import { api, type ChatResponse, type Source } from '../api/client'
 import { Card, PageHeader } from '../components/ui'
-import { Send, FileText, ThumbsUp, ThumbsDown, Wrench } from 'lucide-react'
+import {
+  Send, FileText, ThumbsUp, ThumbsDown, Sparkles, Database, Cpu
+} from 'lucide-react'
+
+interface ToolCall {
+  tool: string
+  args: Record<string, unknown>
+  result: unknown
+}
 
 interface ChatTurn {
   id: string
@@ -9,15 +17,18 @@ interface ChatTurn {
   content: string
   sources?: Source[]
   confidence?: number
-  toolCalls?: ChatResponse['tool_calls']
+  toolCalls?: ToolCall[]
   feedbackGiven?: 'UP' | 'DOWN'
+  isStreaming?: boolean
 }
 
 const SUGGESTIONS = [
-  'How many casual leave days do I get?',
+  'How many casual leave days do I have left?',
+  'What is my net monthly salary breakdown?',
+  'Show my assigned laptop and security tokens',
+  'What is the company leave policy?',
+  'What are the rules for Remote / WFH attendance?',
   'Where is JWT validation implemented?',
-  'What should I do next in my onboarding?',
-  'I need VPN access',
 ]
 
 function confidenceTone(confidence: number) {
@@ -43,25 +54,136 @@ export default function AssistantPage() {
     setTurns((prev) => [...prev, userTurn])
     setInput('')
     setLoading(true)
+
+    const token = localStorage.getItem('nexora_token')
+    const assistantTurnId = crypto.randomUUID()
+
+    // Add empty placeholder for assistant
+    setTurns((prev) => [
+      ...prev,
+      {
+        id: assistantTurnId,
+        role: 'assistant',
+        content: '',
+        isStreaming: true,
+      },
+    ])
+
     try {
-      const res = await api.post<ChatResponse>('/chat', { message, conversation_id: conversationId })
-      setConversationId(res.data.conversation_id)
-      setTurns((prev) => [
-        ...prev,
-        {
-          id: res.data.message_id,
-          role: 'assistant',
-          content: res.data.answer,
-          sources: res.data.sources,
-          confidence: res.data.confidence,
-          toolCalls: res.data.tool_calls,
+      // Attempt SSE streaming
+      const response = await fetch('/api/chat/stream', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-      ])
+        body: JSON.stringify({ message, conversation_id: conversationId }),
+      })
+
+      if (!response.ok || !response.body) {
+        throw new Error('Streaming failed, falling back to standard endpoint')
+      }
+
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let accumulatedContent = ''
+      let accumulatedSources: Source[] = []
+      let accumulatedConfidence = 1.0
+      let accumulatedTools: ToolCall[] = []
+      let buffer = ''
+
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() || ''
+
+        let currentEvent = 'message'
+        for (const line of lines) {
+          const trimmed = line.trim()
+          if (!trimmed) continue
+
+          if (trimmed.startsWith('event:')) {
+            currentEvent = trimmed.replace('event:', '').trim()
+          } else if (trimmed.startsWith('data:')) {
+            const dataStr = trimmed.replace('data:', '').trim()
+            try {
+              const data = JSON.parse(dataStr)
+
+              if (currentEvent === 'tools') {
+                accumulatedTools = data.tool_calls || []
+                setTurns((prev) =>
+                  prev.map((t) => (t.id === assistantTurnId ? { ...t, toolCalls: accumulatedTools } : t))
+                )
+              } else if (currentEvent === 'token') {
+                accumulatedContent += data.token
+                setTurns((prev) =>
+                  prev.map((t) => (t.id === assistantTurnId ? { ...t, content: accumulatedContent } : t))
+                )
+              } else if (currentEvent === 'done') {
+                if (data.conversation_id) setConversationId(data.conversation_id)
+                accumulatedSources = data.sources || []
+                accumulatedConfidence = data.confidence ?? 1.0
+                setTurns((prev) =>
+                  prev.map((t) =>
+                    t.id === assistantTurnId
+                      ? {
+                          ...t,
+                          id: data.message_id || t.id,
+                          sources: accumulatedSources,
+                          confidence: accumulatedConfidence,
+                          isStreaming: false,
+                        }
+                      : t
+                  )
+                )
+              }
+            } catch {
+              // ignore parse errors
+            }
+          }
+        }
+      }
+
+      // Finalize turn
+      setTurns((prev) =>
+        prev.map((t) => (t.id === assistantTurnId ? { ...t, isStreaming: false } : t))
+      )
     } catch {
-      setTurns((prev) => [
-        ...prev,
-        { id: crypto.randomUUID(), role: 'assistant', content: 'Something went wrong reaching the assistant. Please try again.' },
-      ])
+      // Fallback to standard HTTP endpoint
+      try {
+        const res = await api.post<ChatResponse>('/chat', { message, conversation_id: conversationId })
+        setConversationId(res.data.conversation_id)
+        setTurns((prev) =>
+          prev.map((t) =>
+            t.id === assistantTurnId
+              ? {
+                  ...t,
+                  id: res.data.message_id,
+                  content: res.data.answer,
+                  sources: res.data.sources,
+                  confidence: res.data.confidence,
+                  toolCalls: res.data.tool_calls,
+                  isStreaming: false,
+                }
+              : t
+          )
+        )
+      } catch {
+        setTurns((prev) =>
+          prev.map((t) =>
+            t.id === assistantTurnId
+              ? {
+                  ...t,
+                  content: 'Unable to reach assistant. Please verify backend connection.',
+                  isStreaming: false,
+                }
+              : t
+          )
+        )
+      }
     } finally {
       setLoading(false)
     }
@@ -83,19 +205,30 @@ export default function AssistantPage() {
 
   return (
     <div className="flex flex-col h-[calc(100vh-4rem)]">
-      <PageHeader title="AI Assistant" subtitle="Answers are grounded in current company documents, with sources." />
+      <PageHeader
+        title="Dual-Brain AI Assistant"
+        subtitle="Intelligently routes between live transactional HR tables (SQL) and verified policy documents (Hybrid Vector/FTS RAG)."
+      />
 
-      <Card className="flex-1 flex flex-col overflow-hidden">
-        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+      <Card className="flex-1 flex flex-col overflow-hidden shadow-sm">
+        <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {turns.length === 0 && (
             <div className="h-full flex flex-col items-center justify-center text-center px-8">
-              <p className="text-sm font-medium text-ink-600">Ask about policies, engineering docs, onboarding, or the codebase.</p>
-              <div className="mt-4 flex flex-wrap gap-2 justify-center max-w-md">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-500 mb-4">
+                <Sparkles size={24} />
+              </div>
+              <h3 className="text-base font-display font-semibold text-ink-900">
+                Enterprise HR & Knowledge Assistant
+              </h3>
+              <p className="text-xs text-ink-400 mt-1 max-w-md">
+                Try asking personal operational queries (leaves, payslip, attendance, assets) or organizational policies.
+              </p>
+              <div className="mt-5 flex flex-wrap gap-2 justify-center max-w-lg">
                 {SUGGESTIONS.map((s) => (
                   <button
                     key={s}
                     onClick={() => send(s)}
-                    className="text-xs px-3 py-1.5 rounded-full border border-paper-200 text-ink-600 hover:border-wire-500 hover:text-wire-600 transition"
+                    className="text-xs px-3 py-1.5 rounded-full border border-paper-200 text-ink-600 hover:border-wire-500 hover:text-wire-600 transition bg-white shadow-2xs"
                   >
                     {s}
                   </button>
@@ -106,84 +239,133 @@ export default function AssistantPage() {
 
           {turns.map((turn) => (
             <div key={turn.id} className={`flex ${turn.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-              <div className={`max-w-[75%] ${turn.role === 'user' ? '' : 'w-full'}`}>
+              <div className={`max-w-[80%] ${turn.role === 'user' ? '' : 'w-full'}`}>
+                {/* Message Bubble */}
                 <div
-                  className={`rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap ${
-                    turn.role === 'user' ? 'bg-ink-900 text-paper-50' : 'bg-paper-100 text-ink-900'
+                  className={`rounded-2xl px-5 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
+                    turn.role === 'user'
+                      ? 'bg-ink-900 text-paper-50'
+                      : 'bg-paper-100 text-ink-900 border border-paper-200/80'
                   }`}
                 >
-                  {turn.content}
+                  {turn.content || (turn.isStreaming ? 'Searching & synthesizing response...' : '')}
                 </div>
 
                 {turn.role === 'assistant' && (
-                  <div className="mt-2 space-y-2">
-                    {turn.confidence !== undefined && turn.sources && turn.sources.length > 0 && (
-                      <p className={`text-xs font-mono ${confidenceTone(turn.confidence)}`}>
-                        confidence: {(turn.confidence * 100).toFixed(0)}%
-                      </p>
-                    )}
-
-                    {turn.sources && turn.sources.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {turn.sources.map((s, i) => (
-                          <span
-                            key={i}
-                            title={s.snippet}
-                            className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-md bg-wire-500/8 text-wire-600 cursor-help"
-                          >
-                            <FileText size={11} /> {s.title}
-                          </span>
-                        ))}
+                  <div className="mt-2.5 space-y-2">
+                    {/* Tool Calls & Dual-Brain Routing Badges */}
+                    {turn.toolCalls && turn.toolCalls.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {turn.toolCalls.map((tc, idx) => {
+                          const isHrmsTool = tc.tool.startsWith('get_my_')
+                          return (
+                            <span
+                              key={idx}
+                              className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md font-mono font-medium ${
+                                isHrmsTool
+                                  ? 'bg-amber-500/10 text-amber-700 border border-amber-500/20'
+                                  : 'bg-wire-500/10 text-wire-700 border border-wire-500/20'
+                              }`}
+                            >
+                              {isHrmsTool ? <Database size={12} /> : <Cpu size={12} />}
+                              <span>
+                                {isHrmsTool ? 'Relational SQL Tool' : 'Hybrid Search'}: {tc.tool}
+                              </span>
+                            </span>
+                          )
+                        })}
                       </div>
                     )}
 
-                    {turn.toolCalls && turn.toolCalls.length > 0 && turn.toolCalls[0].tool !== 'search_documents' && (
-                      <p className="text-xs text-ink-400 flex items-center gap-1">
-                        <Wrench size={11} /> used tool: <span className="font-mono">{turn.toolCalls[0].tool}</span>
-                      </p>
+                    {/* Sources & Citations */}
+                    {turn.sources && turn.sources.length > 0 && (
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-semibold text-ink-400 uppercase tracking-wider">
+                            Grounded Citations
+                          </span>
+                          {turn.confidence !== undefined && (
+                            <span className={`text-[11px] font-mono font-medium ${confidenceTone(turn.confidence)}`}>
+                              ({(turn.confidence * 100).toFixed(0)}% match)
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {turn.sources.map((s, i) => (
+                            <span
+                              key={i}
+                              title={s.snippet}
+                              className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-md bg-paper-200 text-ink-700 cursor-help"
+                            >
+                              <FileText size={11} className="text-wire-600" />
+                              <span className="font-medium">{s.title}</span>
+                              <span className="text-[10px] text-ink-400 font-mono">
+                                {(s.similarity * 100).toFixed(0)}%
+                              </span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
                     )}
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => giveFeedback(turn.id, 'UP')}
-                        className={`p-1 rounded transition ${turn.feedbackGiven === 'UP' ? 'text-signal-green' : 'text-ink-200 hover:text-ink-600'}`}
-                      >
-                        <ThumbsUp size={13} />
-                      </button>
-                      <button
-                        onClick={() => giveFeedback(turn.id, 'DOWN')}
-                        className={`p-1 rounded transition ${turn.feedbackGiven === 'DOWN' ? 'text-signal-red' : 'text-ink-200 hover:text-ink-600'}`}
-                      >
-                        <ThumbsDown size={13} />
-                      </button>
-                    </div>
+                    {/* Feedback Buttons */}
+                    {!turn.isStreaming && turn.content && (
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          onClick={() => giveFeedback(turn.id, 'UP')}
+                          className={`p-1 rounded transition ${
+                            turn.feedbackGiven === 'UP'
+                              ? 'text-signal-green'
+                              : 'text-ink-300 hover:text-ink-600'
+                          }`}
+                          title="Accurate and helpful"
+                        >
+                          <ThumbsUp size={13} />
+                        </button>
+                        <button
+                          onClick={() => giveFeedback(turn.id, 'DOWN')}
+                          className={`p-1 rounded transition ${
+                            turn.feedbackGiven === 'DOWN'
+                              ? 'text-signal-red'
+                              : 'text-ink-300 hover:text-ink-600'
+                          }`}
+                          title="Inaccurate or needs improvement"
+                        >
+                          <ThumbsDown size={13} />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
             </div>
           ))}
 
-          {loading && (
+          {loading && !turns.some((t) => t.isStreaming) && (
             <div className="flex justify-start">
-              <div className="bg-paper-100 rounded-2xl px-4 py-2.5 text-sm text-ink-400">Thinking…</div>
+              <div className="bg-paper-100 rounded-2xl px-5 py-3 text-xs text-ink-400 flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-wire-500 animate-ping" />
+                <span>Dual-Brain routing query...</span>
+              </div>
             </div>
           )}
           <div ref={bottomRef} />
         </div>
 
-        <form onSubmit={handleSubmit} className="border-t border-paper-200 p-4 flex gap-2">
+        <form onSubmit={handleSubmit} className="border-t border-paper-200 p-4 flex gap-2 bg-white">
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask a question…"
-            className="flex-1 rounded-lg border border-paper-200 px-3.5 py-2.5 text-sm outline-none focus:border-wire-500 transition"
+            placeholder="Ask about your leaves, payslips, attendance, or any company policy..."
+            className="flex-1 rounded-lg border border-paper-200 px-4 py-2.5 text-sm outline-none focus:border-wire-500 transition"
           />
           <button
             type="submit"
             disabled={loading || !input.trim()}
-            className="rounded-lg bg-ink-900 text-paper-50 px-4 py-2.5 hover:bg-ink-800 transition disabled:opacity-50"
+            className="rounded-lg bg-ink-900 text-paper-50 px-5 py-2.5 hover:bg-ink-800 transition disabled:opacity-50 flex items-center gap-1.5 text-sm font-medium"
           >
-            <Send size={16} />
+            <Send size={15} />
+            <span>Send</span>
           </button>
         </form>
       </Card>

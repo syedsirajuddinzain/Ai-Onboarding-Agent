@@ -3,12 +3,18 @@ import { NavLink, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, MessageSquare, GraduationCap, BookOpen, Ticket as TicketIcon,
   Hash, User, Users, FileText, HeartPulse, BarChart3, ShieldCheck, LogOut,
+  Calendar, Clock, CreditCard, Laptop, Network,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 
 const employeeNav = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/assistant', label: 'AI Assistant', icon: MessageSquare },
+  { to: '/leaves', label: 'Leaves Hub', icon: Calendar },
+  { to: '/attendance', label: 'Attendance', icon: Clock },
+  { to: '/payroll', label: 'Payroll & Salary', icon: CreditCard },
+  { to: '/assets', label: 'Hardware Assets', icon: Laptop },
+  { to: '/org-chart', label: 'Org Hierarchy', icon: Network },
   { to: '/onboarding', label: 'My Onboarding', icon: GraduationCap },
   { to: '/knowledge', label: 'Knowledge', icon: BookOpen },
   { to: '/tickets', label: 'My Tickets', icon: TicketIcon },
@@ -19,6 +25,11 @@ const employeeNav = [
 const adminNav = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/assistant', label: 'AI Assistant', icon: MessageSquare },
+  { to: '/leaves', label: 'Leaves & Approvals', icon: Calendar },
+  { to: '/attendance', label: 'Live Attendance', icon: Clock },
+  { to: '/payroll', label: 'Payroll & Slips', icon: CreditCard },
+  { to: '/assets', label: 'Hardware Assets', icon: Laptop },
+  { to: '/org-chart', label: 'Org Hierarchy', icon: Network },
   { to: '/employees', label: 'Employees', icon: Users },
   { to: '/documents', label: 'Documents', icon: FileText },
   { to: '/knowledge-health', label: 'Knowledge Health', icon: HeartPulse },
@@ -33,7 +44,7 @@ const adminNav = [
 export default function Layout({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
-  const isPrivileged = user?.role === 'ADMIN' || user?.role === 'HR'
+  const isPrivileged = user?.role === 'ADMIN' || user?.role === 'HR' || user?.role === 'MANAGER'
   const nav = isPrivileged ? adminNav : employeeNav
 
   function handleLogout() {
@@ -46,7 +57,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <aside className="w-60 shrink-0 bg-ink-950 text-paper-50 flex flex-col">
         <div className="h-16 flex items-center gap-2 px-5 border-b border-ink-800">
           <div className="w-7 h-7 rounded bg-amber-500 flex items-center justify-center font-display font-bold text-ink-950 text-sm">N</div>
-          <span className="font-display font-semibold text-sm tracking-tight">Nexora</span>
+          <span className="font-display font-semibold text-sm tracking-tight">Nexora HRMS</span>
         </div>
 
         <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-0.5">

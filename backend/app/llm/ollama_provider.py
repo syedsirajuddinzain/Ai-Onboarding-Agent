@@ -23,7 +23,7 @@ class OllamaProvider(LLMProvider):
                     "stream": False,
                     "options": {"temperature": 0.2},
                 },
-                timeout=settings.LLM_REQUEST_TIMEOUT_SECONDS,
+                timeout=4.0,
             )
             resp.raise_for_status()
             data = resp.json()

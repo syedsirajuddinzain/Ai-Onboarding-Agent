@@ -6,6 +6,11 @@ import ProtectedRoute from './components/ProtectedRoute'
 import LoginPage from './pages/LoginPage'
 import DashboardPage from './pages/DashboardPage'
 import AssistantPage from './pages/AssistantPage'
+import LeavesPage from './pages/LeavesPage'
+import AttendancePage from './pages/AttendancePage'
+import PayrollPage from './pages/PayrollPage'
+import AssetsPage from './pages/AssetsPage'
+import OrgChartPage from './pages/OrgChartPage'
 import OnboardingPage from './pages/OnboardingPage'
 import KnowledgePage from './pages/KnowledgePage'
 import DocumentDetailPage from './pages/DocumentDetailPage'
@@ -37,6 +42,11 @@ function AppRoutes() {
 
       <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
       <Route path="/assistant" element={<ProtectedRoute><AssistantPage /></ProtectedRoute>} />
+      <Route path="/leaves" element={<ProtectedRoute><LeavesPage /></ProtectedRoute>} />
+      <Route path="/attendance" element={<ProtectedRoute><AttendancePage /></ProtectedRoute>} />
+      <Route path="/payroll" element={<ProtectedRoute><PayrollPage /></ProtectedRoute>} />
+      <Route path="/assets" element={<ProtectedRoute><AssetsPage /></ProtectedRoute>} />
+      <Route path="/org-chart" element={<ProtectedRoute><OrgChartPage /></ProtectedRoute>} />
       <Route path="/onboarding" element={<ProtectedRoute><OnboardingPage /></ProtectedRoute>} />
       <Route path="/knowledge" element={<ProtectedRoute><KnowledgePage /></ProtectedRoute>} />
       <Route path="/documents/:id" element={<ProtectedRoute><DocumentDetailPage /></ProtectedRoute>} />

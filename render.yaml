@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: nexora-backend
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt && python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('all-MiniLM-L6-v2')"
+    startCommand: python -m app.start
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: nexora-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: LLM_PROVIDER
+        value: ollama
+      - key: PORT
+        value: 8000
+
+databases:
+  - name: nexora-db
+    databaseName: nexora
+    user: postgres
+    plan: free

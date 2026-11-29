@@ -12,17 +12,42 @@ services:
     volumes:
       - nexora_postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d nexora"]
       interval: 5s
       timeout: 5s
       retries: 10
 
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: nexora-backend
+    restart: unless-stopped
+    environment:
+      - DATABASE_URL=postgresql+psycopg2://postgres:postgres@postgres:5432/nexora
+      - JWT_SECRET=production-secret-change-in-env-key-992
+      - LLM_PROVIDER=ollama
+      - OLLAMA_BASE_URL=http://host.docker.internal:11434
+      - OLLAMA_MODEL=llama3.1:8b
+      - PORT=8000
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: nexora-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
 volumes:
   nexora_postgres_data:
-
-# Ollama is intentionally NOT included here -- running it in Docker adds
-# GPU-passthrough complexity that varies a lot by OS (especially on
-# Windows/WSL2), and this project only needs its HTTP API. Install Ollama
-# natively instead (see README "Ollama installation") and point
-# OLLAMA_BASE_URL at it; that works identically whether Postgres itself
-# is running in Docker (this file) or natively.

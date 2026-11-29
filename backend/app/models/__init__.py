@@ -8,3 +8,13 @@ from app.models.tickets import Ticket, AccessRequest  # noqa
 from app.models.messaging import Channel, ChannelMessage  # noqa
 from app.models.audit import AuditLog  # noqa
 from app.models.knowledge import DocumentConflict, KnowledgeGap  # noqa
+from app.models.hrms import (  # noqa
+    LeaveType,
+    LeaveBalance,
+    LeaveRequest,
+    AttendanceRecord,
+    SalaryStructure,
+    Payslip,
+    CompanyAsset,
+    PerformanceReview,
+)
