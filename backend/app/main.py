@@ -46,7 +46,13 @@ for router in (
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     logging.getLogger("app.errors").exception("Unhandled error on %s %s", request.method, request.url.path)
-    return JSONResponse(status_code=500, content={"detail": "An unexpected error occurred. Please try again."})
+    err_str = str(exc)
+    if "operationalerror" in err_str.lower() or "connection to server" in err_str.lower() or "connection refused" in err_str.lower():
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Database connection failed. If deployed on Render, please verify that your PostgreSQL DATABASE_URL is added to the Environment variables."}
+        )
+    return JSONResponse(status_code=500, content={"detail": f"Backend Error: {err_str}" if settings.ENV == "development" else "An unexpected error occurred. Please try again."})
 
 
 # Production SPA static files (served if built in Docker)

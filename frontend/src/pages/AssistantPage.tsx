@@ -70,18 +70,50 @@ export default function AssistantPage() {
     ])
 
     try {
+      if (!token) {
+        setTurns((prev) =>
+          prev.map((t) =>
+            t.id === assistantTurnId
+              ? {
+                  ...t,
+                  content: 'Your authentication session is missing. Please log in again to continue.',
+                  isStreaming: false,
+                }
+              : t
+          )
+        )
+        return
+      }
+
       // Attempt SSE streaming
       const response = await fetch('/api/chat/stream', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ message, conversation_id: conversationId }),
       })
 
+      if (response.status === 401) {
+        localStorage.removeItem('nexora_token')
+        localStorage.removeItem('nexora_user')
+        setTurns((prev) =>
+          prev.map((t) =>
+            t.id === assistantTurnId
+              ? {
+                  ...t,
+                  content: 'Your authentication session has expired. Please refresh the page or log in again.',
+                  isStreaming: false,
+                }
+              : t
+          )
+        )
+        return
+      }
+
       if (!response.ok || !response.body) {
-        throw new Error('Streaming failed, falling back to standard endpoint')
+        throw new Error(`STREAM_FAIL_${response.status}`)
       }
 
       const reader = response.body.getReader()
@@ -154,30 +186,59 @@ export default function AssistantPage() {
     } catch {
       // Fallback to standard HTTP endpoint
       try {
-        const res = await api.post<ChatResponse>('/chat', { message, conversation_id: conversationId })
-        setConversationId(res.data.conversation_id)
-        setTurns((prev) =>
-          prev.map((t) =>
-            t.id === assistantTurnId
-              ? {
-                  ...t,
-                  id: res.data.message_id,
-                  content: res.data.answer,
-                  sources: res.data.sources,
-                  confidence: res.data.confidence,
-                  toolCalls: res.data.tool_calls,
-                  isStreaming: false,
-                }
-              : t
+        let currentConvId = conversationId
+        let res
+        try {
+          res = await api.post<ChatResponse>('/chat', { message, conversation_id: currentConvId })
+        } catch (apiErr: any) {
+          if (apiErr.response?.status === 404 && currentConvId) {
+            // Conversation was stale or reset; retry without conversation_id
+            setConversationId(null)
+            res = await api.post<ChatResponse>('/chat', { message, conversation_id: null })
+          } else {
+            throw apiErr
+          }
+        }
+
+        if (res && res.data) {
+          setConversationId(res.data.conversation_id)
+          setTurns((prev) =>
+            prev.map((t) =>
+              t.id === assistantTurnId
+                ? {
+                    ...t,
+                    id: res.data.message_id,
+                    content: res.data.answer,
+                    sources: res.data.sources,
+                    confidence: res.data.confidence,
+                    toolCalls: res.data.tool_calls,
+                    isStreaming: false,
+                  }
+                : t
+            )
           )
-        )
-      } catch {
+        }
+      } catch (err: any) {
+        let errorMessage = 'Unable to reach assistant. Please verify backend connection.'
+        const status = err.response?.status
+        const detail = err.response?.data?.detail
+
+        if (status === 401) {
+          errorMessage = 'Your login session has expired. Please log in again to continue.'
+        } else if (status === 502 || status === 503 || status === 504) {
+          errorMessage = detail || 'The cloud backend is currently waking up from sleep. (Free tier instances on Render take ~30-50s to wake up). Please wait a moment and try again.'
+        } else if (detail) {
+          errorMessage = detail
+        } else if (err.message) {
+          errorMessage = `Connection error: ${err.message}. If deployed on Render, please allow 30 seconds for the free service to spin up.`
+        }
+
         setTurns((prev) =>
           prev.map((t) =>
             t.id === assistantTurnId
               ? {
                   ...t,
-                  content: 'Unable to reach assistant. Please verify backend connection.',
+                  content: errorMessage,
                   isStreaming: false,
                 }
               : t

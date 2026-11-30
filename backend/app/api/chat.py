@@ -27,11 +27,12 @@ router = APIRouter(prefix="/api", tags=["chat"])
 
 @router.post("/chat", response_model=ChatResponse)
 def chat(payload: ChatRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    conversation = None
     if payload.conversation_id:
-        conversation = db.get(Conversation, payload.conversation_id)
-        if not conversation or conversation.user_id != user.id:
-            raise HTTPException(status_code=404, detail="Conversation not found")
-    else:
+        c = db.get(Conversation, payload.conversation_id)
+        if c and c.user_id == user.id:
+            conversation = c
+    if not conversation:
         conversation = Conversation(user_id=user.id, title=payload.message[:60])
         db.add(conversation)
         db.flush()
@@ -40,7 +41,18 @@ def chat(payload: ChatRequest, db: Session = Depends(get_db), user: User = Depen
     db.add(user_msg)
     db.flush()
 
-    result = run_agent(db, user=user, message_text=payload.message, conversation=conversation)
+    try:
+        result = run_agent(db, user=user, message_text=payload.message, conversation=conversation)
+    except Exception as exc:
+        logging.getLogger("chat").exception("Error running agent: %s", exc)
+        from app.models.enums import QuestionCategory
+        from app.agent.agent import AgentResult
+        result = AgentResult(
+            text="I encountered a temporary issue retrieving data. Please try asking again in a moment.",
+            category=QuestionCategory.OTHER,
+            confidence=0.0,
+            tool_calls=[{"tool": "error_handler", "args": {}, "result": str(exc)}],
+        )
 
     assistant_msg = Message(
         conversation_id=conversation.id,
@@ -85,11 +97,12 @@ def chat(payload: ChatRequest, db: Session = Depends(get_db), user: User = Depen
 @router.post("/chat/stream")
 def chat_stream(payload: ChatRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Server-Sent Events (SSE) streaming chat endpoint."""
+    conversation = None
     if payload.conversation_id:
-        conversation = db.get(Conversation, payload.conversation_id)
-        if not conversation or conversation.user_id != user.id:
-            raise HTTPException(status_code=404, detail="Conversation not found")
-    else:
+        c = db.get(Conversation, payload.conversation_id)
+        if c and c.user_id == user.id:
+            conversation = c
+    if not conversation:
         conversation = Conversation(user_id=user.id, title=payload.message[:60])
         db.add(conversation)
         db.flush()
@@ -98,7 +111,18 @@ def chat_stream(payload: ChatRequest, db: Session = Depends(get_db), user: User 
     db.add(user_msg)
     db.flush()
 
-    result = run_agent(db, user=user, message_text=payload.message, conversation=conversation)
+    try:
+        result = run_agent(db, user=user, message_text=payload.message, conversation=conversation)
+    except Exception as exc:
+        logging.getLogger("chat").exception("Error running agent: %s", exc)
+        from app.models.enums import QuestionCategory
+        from app.agent.agent import AgentResult
+        result = AgentResult(
+            text="I encountered a temporary issue retrieving data. Please try asking again in a moment.",
+            category=QuestionCategory.OTHER,
+            confidence=0.0,
+            tool_calls=[{"tool": "error_handler", "args": {}, "result": str(exc)}],
+        )
 
     assistant_msg = Message(
         conversation_id=conversation.id,
