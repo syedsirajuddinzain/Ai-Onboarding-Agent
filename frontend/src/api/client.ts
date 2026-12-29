@@ -46,7 +46,34 @@ export interface ChatResponse {
   category: string
   confidence: number
   sources: Source[]
-  tool_calls: { tool: string; args: Record<string, unknown>; result: unknown }[]
+  tool_calls: { tool: string; kind?: string; args: Record<string, unknown>; result: unknown }[]
+  engine_mode?: string
+  model_used?: string
+}
+
+export interface MyBrainStatus {
+  has_any_llm: boolean
+  primary_provider: string
+  active_providers: string[]
+  ready_rung_count: number
+  top_model: string | null
+  top_provider: string | null
+}
+
+export interface BrainRungState {
+  rung_id: string
+  provider: string
+  model: string
+  status: 'ready' | 'cooldown' | 'gone'
+  cooldown_seconds_left: number
+}
+
+export interface BrainStatusResponse {
+  primary_provider: string
+  has_any_llm: boolean
+  system_instructions: string
+  providers: Record<string, { configured: boolean; masked_key?: string; model?: string; base_url?: string }>
+  rungs: BrainRungState[]
 }
 
 export interface DocumentVersion {

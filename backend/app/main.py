@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.db_init import init_database_sync
 from app.api import (
     auth, employees, documents, chat, onboarding, tickets,
-    analytics, knowledge_health, audit_logs, messages, health, hrms
+    analytics, knowledge_health, audit_logs, messages, health, hrms, brain
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -38,7 +38,7 @@ app.add_middleware(
 for router in (
     auth.router, employees.router, documents.router, chat.router, onboarding.router,
     tickets.router, analytics.router, knowledge_health.router, audit_logs.router,
-    messages.router, health.router, hrms.router
+    messages.router, health.router, hrms.router, brain.router
 ):
     app.include_router(router)
 

@@ -12,33 +12,65 @@ calling any tool -- tools themselves never decide their own sensitivity.
 from app.models.enums import ActionSensitivity, UserRole
 
 TOOL_SENSITIVITY: dict[str, ActionSensitivity] = {
+    # SAFE: read-only tools available to any authenticated user
     "search_documents": ActionSensitivity.SAFE,
+    "search_knowledge_base": ActionSensitivity.SAFE,
     "search_github": ActionSensitivity.SAFE,
     "search_codebase": ActionSensitivity.SAFE,
     "search_messages": ActionSensitivity.SAFE,
+    "search_channel_messages": ActionSensitivity.SAFE,
     "get_project_information": ActionSensitivity.SAFE,
-    "get_onboarding_progress": ActionSensitivity.CONTROLLED,   # own data only
-    "get_employee_profile": ActionSensitivity.CONTROLLED,      # own data only
+    "lookup_org_directory": ActionSensitivity.SAFE,
+    "recall_user_preferences": ActionSensitivity.SAFE,
+    "assistant_guide": ActionSensitivity.SAFE,
+    # CONTROLLED: personal data / self-service / role-scoped actions
+    "get_onboarding_progress": ActionSensitivity.CONTROLLED,
+    "get_my_onboarding": ActionSensitivity.CONTROLLED,
+    "get_employee_profile": ActionSensitivity.CONTROLLED,
+    "get_my_profile": ActionSensitivity.CONTROLLED,
+    "get_my_leave_balances": ActionSensitivity.CONTROLLED,
+    "get_my_leave_requests": ActionSensitivity.CONTROLLED,
+    "get_my_attendance": ActionSensitivity.CONTROLLED,
+    "get_my_payroll": ActionSensitivity.CONTROLLED,
+    "get_my_assets": ActionSensitivity.CONTROLLED,
+    "get_my_reviews": ActionSensitivity.CONTROLLED,
+    "get_my_tickets": ActionSensitivity.CONTROLLED,
+    "apply_for_leave": ActionSensitivity.CONTROLLED,
+    "cancel_my_leave_request": ActionSensitivity.CONTROLLED,
+    "clock_in_attendance": ActionSensitivity.CONTROLLED,
+    "clock_out_attendance": ActionSensitivity.CONTROLLED,
+    "complete_onboarding_task": ActionSensitivity.CONTROLLED,
     "create_ticket": ActionSensitivity.CONTROLLED,
+    "create_it_ticket": ActionSensitivity.CONTROLLED,
     "create_access_request": ActionSensitivity.CONTROLLED,
-    # No tool in this project is wired as SENSITIVE by default (e.g. bulk
-    # employee edits, role changes) -- those flows go through the admin
-    # UI's normal RBAC-protected endpoints instead of the agent, but the
-    # category exists so new sensitive tools have a clear home.
+    "save_user_preference": ActionSensitivity.CONTROLLED,
+    # Elevated role-gated operations (validated per role in is_allowed + tool handler)
+    "get_pending_leave_approvals": ActionSensitivity.CONTROLLED,
+    "review_leave_request": ActionSensitivity.CONTROLLED,
+    "update_ticket_status": ActionSensitivity.CONTROLLED,
+    "post_channel_announcement": ActionSensitivity.CONTROLLED,
+}
+
+ROLE_RESTRICTIONS: dict[str, set[UserRole]] = {
+    "get_pending_leave_approvals": {UserRole.ADMIN, UserRole.HR, UserRole.MANAGER},
+    "review_leave_request": {UserRole.ADMIN, UserRole.HR, UserRole.MANAGER},
+    "update_ticket_status": {UserRole.ADMIN, UserRole.HR, UserRole.MANAGER},
+    "post_channel_announcement": {UserRole.ADMIN, UserRole.HR},
 }
 
 
 def is_allowed(tool_name: str, user_role: UserRole) -> tuple[bool, str]:
+    allowed_roles = ROLE_RESTRICTIONS.get(tool_name)
+    if allowed_roles is not None and user_role not in allowed_roles:
+        return False, (
+            f"Permission denied: role '{user_role.value}' is not authorized to run '{tool_name}'."
+        )
+
     sensitivity = TOOL_SENSITIVITY.get(tool_name, ActionSensitivity.SENSITIVE)
 
     if sensitivity == ActionSensitivity.SAFE:
         return True, ""
     if sensitivity == ActionSensitivity.CONTROLLED:
-        # Every authenticated role may act on their own onboarding/tickets/
-        # access requests -- deeper per-resource ownership checks happen
-        # inside the tool itself (e.g. an employee can only fetch their own
-        # profile). We only gate on "is this role allowed to use this tool
-        # at all" here.
         return True, ""
     return False, (
         f"'{tool_name}' is classified as a sensitive action and requires "

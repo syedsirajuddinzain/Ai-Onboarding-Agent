@@ -22,6 +22,7 @@ import DocumentsAdminPage from './pages/admin/DocumentsAdminPage'
 import AnalyticsPage from './pages/admin/AnalyticsPage'
 import KnowledgeHealthPage from './pages/admin/KnowledgeHealthPage'
 import AuditLogsPage from './pages/admin/AuditLogsPage'
+import AiBrainPage from './pages/admin/AiBrainPage'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 15_000 } },
@@ -58,6 +59,7 @@ function AppRoutes() {
       <Route path="/documents" element={<ProtectedRoute requireRoles={ADMIN_HR}><DocumentsAdminPage /></ProtectedRoute>} />
       <Route path="/analytics" element={<ProtectedRoute requireRoles={ADMIN_HR}><AnalyticsPage /></ProtectedRoute>} />
       <Route path="/knowledge-health" element={<ProtectedRoute requireRoles={ADMIN_HR}><KnowledgeHealthPage /></ProtectedRoute>} />
+      <Route path="/brain-settings" element={<ProtectedRoute requireRoles={ADMIN_HR}><AiBrainPage /></ProtectedRoute>} />
       <Route path="/audit-logs" element={<ProtectedRoute requireRoles={['ADMIN']}><AuditLogsPage /></ProtectedRoute>} />
 
       <Route path="*" element={<Navigate to="/" replace />} />

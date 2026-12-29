@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.llm.base import LLMUnavailableError
-from app.llm.factory import get_llm_provider
+from app.llm.factory import get_llm_provider, get_llm_provider_override
 from app.models.org import User
 from app.rag.retriever import retrieve, overall_confidence, RetrievedChunk
 
@@ -92,18 +92,20 @@ def answer_question(db: Session, *, question: str, user: User) -> RagAnswer:
     if not chunks or (confidence < settings.RETRIEVAL_MIN_SIMILARITY and confidence < 0.10):
         return RagAnswer(text=NOT_ENOUGH_INFO, confidence=confidence, sources=[])
 
-    llm = get_llm_provider()
-    try:
-        text = llm.generate(system_prompt=SYSTEM_PROMPT, user_prompt=_build_user_prompt(question, chunks))
-        if not text:
-            text = _synthesize_offline_answer(question, chunks)
-    except LLMUnavailableError:
-        text = _synthesize_offline_answer(question, chunks)
-        return RagAnswer(
-            text=text,
-            confidence=confidence,
-            sources=chunks,
-            llm_unavailable=True,
-        )
+    override = get_llm_provider_override()
+    if override is not None:
+        try:
+            text = override.generate(system_prompt=SYSTEM_PROMPT, user_prompt=_build_user_prompt(question, chunks))
+            if text:
+                return RagAnswer(text=text, confidence=confidence, sources=chunks)
+        except LLMUnavailableError:
+            pass
 
-    return RagAnswer(text=text, confidence=confidence, sources=chunks)
+    # In offline / no-key mode, return concise structured synthesis immediately without stalling on Ollama
+    text = _synthesize_offline_answer(question, chunks)
+    return RagAnswer(
+        text=text,
+        confidence=confidence,
+        sources=chunks,
+        llm_unavailable=True,
+    )

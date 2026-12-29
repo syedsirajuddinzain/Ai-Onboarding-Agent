@@ -1,5 +1,5 @@
 import json
-import asyncio
+import logging
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
@@ -7,9 +7,9 @@ from sqlalchemy.orm import Session
 
 from app.agent.agent import run_agent, serialize_tool_calls
 from app.auth.deps import get_current_user
-from app.database import get_db
+from app.database import SessionLocal, get_db
 from app.models.conversations import Conversation, Message, MessageSource, Feedback
-from app.models.enums import FeedbackRating, FeedbackReason
+from app.models.enums import FeedbackRating, FeedbackReason, QuestionCategory
 from app.models.org import User
 from app.schemas.chat import (
     ChatRequest,
@@ -23,37 +23,26 @@ from app.schemas.chat import (
 from app.services.audit import log_action
 
 router = APIRouter(prefix="/api", tags=["chat"])
+logger = logging.getLogger("app.api.chat")
 
 
-@router.post("/chat", response_model=ChatResponse)
-def chat(payload: ChatRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    conversation = None
+def _get_or_create_conversation(db: Session, *, user: User, payload: ChatRequest) -> Conversation:
     if payload.conversation_id:
         c = db.get(Conversation, payload.conversation_id)
         if c and c.user_id == user.id:
-            conversation = c
-    if not conversation:
-        conversation = Conversation(user_id=user.id, title=payload.message[:60])
-        db.add(conversation)
-        db.flush()
-
-    user_msg = Message(conversation_id=conversation.id, role="user", content=payload.message)
-    db.add(user_msg)
+            return c
+    conv = Conversation(user_id=user.id, title=(payload.message or "New conversation")[:60])
+    db.add(conv)
     db.flush()
+    return conv
 
-    try:
-        result = run_agent(db, user=user, message_text=payload.message, conversation=conversation)
-    except Exception as exc:
-        logging.getLogger("chat").exception("Error running agent: %s", exc)
-        from app.models.enums import QuestionCategory
-        from app.agent.agent import AgentResult
-        result = AgentResult(
-            text="I encountered a temporary issue retrieving data. Please try asking again in a moment.",
-            category=QuestionCategory.OTHER,
-            confidence=0.0,
-            tool_calls=[{"tool": "error_handler", "args": {}, "result": str(exc)}],
-        )
 
+def _persist_assistant_turn(
+    db: Session,
+    *,
+    conversation: Conversation,
+    result,
+) -> tuple[Message, list[dict]]:
     assistant_msg = Message(
         conversation_id=conversation.id,
         role="assistant",
@@ -65,7 +54,7 @@ def chat(payload: ChatRequest, db: Session = Depends(get_db), user: User = Depen
     db.add(assistant_msg)
     db.flush()
 
-    sources_out = []
+    sources_out: list[dict] = []
     for s in result.sources:
         ms = MessageSource(
             message_id=assistant_msg.id,
@@ -77,10 +66,46 @@ def chat(payload: ChatRequest, db: Session = Depends(get_db), user: User = Depen
             similarity=s.similarity,
         )
         db.add(ms)
-        sources_out.append(SourceOut(document_id=s.document_id, title=s.document_title, snippet=s.content[:400], similarity=s.similarity))
-
+        sources_out.append({
+            "document_id": s.document_id,
+            "title": s.document_title,
+            "snippet": s.content[:400],
+            "similarity": s.similarity,
+        })
     db.commit()
+    return assistant_msg, sources_out
 
+
+@router.post("/chat", response_model=ChatResponse)
+def chat(payload: ChatRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    conversation = _get_or_create_conversation(db, user=user, payload=payload)
+
+    user_msg = Message(conversation_id=conversation.id, role="user", content=payload.message)
+    db.add(user_msg)
+    db.flush()
+
+    try:
+        result = run_agent(db, user=user, message_text=payload.message, conversation=conversation)
+    except Exception as exc:
+        logger.exception("Error running agent in /chat: %s", exc)
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        conversation = _get_or_create_conversation(db, user=user, payload=payload)
+        db.add(Message(conversation_id=conversation.id, role="user", content=payload.message))
+        db.flush()
+        from app.brain.engine import AgentResult
+        result = AgentResult(
+            text="I encountered a temporary issue while processing your request. Please try again.",
+            category=QuestionCategory.OTHER,
+            confidence=0.0,
+            tool_calls=[{"tool": "error_handler", "kind": "error", "args": {}, "result": str(exc)}],
+            engine_mode="error-recovery",
+            model_used="fallback",
+        )
+
+    assistant_msg, sources_dicts = _persist_assistant_turn(db, conversation=conversation, result=result)
     log_action(db, user=user, action="ASK_QUESTION", resource=payload.message[:100], success=True)
 
     return ChatResponse(
@@ -89,95 +114,67 @@ def chat(payload: ChatRequest, db: Session = Depends(get_db), user: User = Depen
         answer=result.text,
         category=result.category.value,
         confidence=result.confidence,
-        sources=sources_out,
+        sources=[SourceOut(**s) for s in sources_dicts],
         tool_calls=result.tool_calls,
+        engine_mode=getattr(result, "engine_mode", "ultron-llm"),
+        model_used=getattr(result, "model_used", ""),
     )
 
 
 @router.post("/chat/stream")
 def chat_stream(payload: ChatRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    """Server-Sent Events (SSE) streaming chat endpoint."""
-    conversation = None
-    if payload.conversation_id:
-        c = db.get(Conversation, payload.conversation_id)
-        if c and c.user_id == user.id:
-            conversation = c
-    if not conversation:
-        conversation = Conversation(user_id=user.id, title=payload.message[:60])
-        db.add(conversation)
-        db.flush()
+    """Server-Sent Events (SSE) streaming chat endpoint.
 
+    Commits the user message immediately and opens the SSE stream without blocking
+    on slow external LLM network round trips so proxies never time out idle.
+    """
+    conversation = _get_or_create_conversation(db, user=user, payload=payload)
     user_msg = Message(conversation_id=conversation.id, role="user", content=payload.message)
     db.add(user_msg)
-    db.flush()
-
-    try:
-        result = run_agent(db, user=user, message_text=payload.message, conversation=conversation)
-    except Exception as exc:
-        logging.getLogger("chat").exception("Error running agent: %s", exc)
-        from app.models.enums import QuestionCategory
-        from app.agent.agent import AgentResult
-        result = AgentResult(
-            text="I encountered a temporary issue retrieving data. Please try asking again in a moment.",
-            category=QuestionCategory.OTHER,
-            confidence=0.0,
-            tool_calls=[{"tool": "error_handler", "args": {}, "result": str(exc)}],
-        )
-
-    assistant_msg = Message(
-        conversation_id=conversation.id,
-        role="assistant",
-        content=result.text,
-        category=result.category,
-        confidence=result.confidence,
-        tool_calls=serialize_tool_calls(result.tool_calls),
-    )
-    db.add(assistant_msg)
-    db.flush()
-
-    sources_out = []
-    for s in result.sources:
-        ms = MessageSource(
-            message_id=assistant_msg.id,
-            document_id=s.document_id,
-            document_version_id=s.version_id,
-            chunk_id=s.chunk_id,
-            title=s.document_title,
-            snippet=s.content[:400],
-            similarity=s.similarity,
-        )
-        db.add(ms)
-        sources_out.append({"document_id": s.document_id, "title": s.document_title, "snippet": s.content[:400], "similarity": s.similarity})
-
-    conversation_id_str = str(conversation.id)
-    assistant_msg_id_str = str(assistant_msg.id)
-    category_str = result.category.value
-    confidence_val = result.confidence
-    tool_calls_list = list(result.tool_calls)
-    result_text = result.text
-
     db.commit()
-    log_action(db, user=user, action="ASK_QUESTION_STREAM", resource=payload.message[:100], success=True)
+
+    conv_id = str(conversation.id)
+    user_id = str(user.id)
+    message_text = payload.message
 
     def event_generator():
-        # Emit tool calls
-        yield f"event: tools\ndata: {json.dumps({'tool_calls': tool_calls_list})}\n\n".encode("utf-8")
+        yield f"event: status\ndata: {json.dumps({'status': 'Ultron Brain thinking...'})}\n\n".encode("utf-8")
+        stream_db = SessionLocal()
+        try:
+            s_user = stream_db.get(User, user_id)
+            s_conv = stream_db.get(Conversation, conv_id)
+            if not s_user:
+                raise RuntimeError("Authenticated user missing during stream")
 
-        # Stream text in chunks
-        words = result_text.split(" ")
-        for i, word in enumerate(words):
-            chunk = word + (" " if i < len(words) - 1 else "")
-            yield f"event: token\ndata: {json.dumps({'token': chunk})}\n\n".encode("utf-8")
+            result = run_agent(stream_db, user=s_user, message_text=message_text, conversation=s_conv)
+            assistant_msg, sources_out = _persist_assistant_turn(stream_db, conversation=s_conv, result=result)
+            log_action(stream_db, user=s_user, action="ASK_QUESTION_STREAM", resource=message_text[:100], success=True)
 
-        # Emit final payload
-        final_payload = {
-            "conversation_id": conversation_id_str,
-            "message_id": assistant_msg_id_str,
-            "category": category_str,
-            "confidence": confidence_val,
-            "sources": sources_out,
-        }
-        yield f"event: done\ndata: {json.dumps(final_payload)}\n\n".encode("utf-8")
+            tool_calls_list = list(result.tool_calls)
+            yield f"event: tools\ndata: {json.dumps({'tool_calls': tool_calls_list})}\n\n".encode("utf-8")
+
+            words = result.text.split(" ")
+            for i, word in enumerate(words):
+                chunk = word + (" " if i < len(words) - 1 else "")
+                yield f"event: token\ndata: {json.dumps({'token': chunk})}\n\n".encode("utf-8")
+
+            final_payload = {
+                "conversation_id": conv_id,
+                "message_id": str(assistant_msg.id),
+                "category": result.category.value,
+                "confidence": result.confidence,
+                "sources": sources_out,
+                "engine_mode": getattr(result, "engine_mode", "ultron-llm"),
+                "model_used": getattr(result, "model_used", ""),
+            }
+            yield f"event: done\ndata: {json.dumps(final_payload)}\n\n".encode("utf-8")
+        except Exception as exc:
+            logger.exception("Error inside chat_stream generator: %s", exc)
+            err_text = "I ran into an unexpected processing issue. Please try sending your message again."
+            yield f"event: token\ndata: {json.dumps({'token': err_text})}\n\n".encode("utf-8")
+            yield f"event: done\ndata: {json.dumps({'conversation_id': conv_id, 'message_id': '', 'category': 'OTHER', 'confidence': 0.0, 'sources': [], 'engine_mode': 'error-recovery', 'model_used': ''})}\n\n".encode("utf-8")
+        finally:
+            stream_db.close()
 
     return StreamingResponse(
         event_generator(),
@@ -234,11 +231,19 @@ def submit_feedback(message_id: str, payload: FeedbackRequest, db: Session = Dep
         db.delete(existing)
         db.flush()
 
-    feedback = Feedback(
-        message_id=message_id,
-        rating=FeedbackRating(payload.rating),
-        reason=FeedbackReason(payload.reason) if payload.reason else None,
-    )
-    db.add(feedback)
+    try:
+        rating_enum = FeedbackRating(payload.rating)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="rating must be UP or DOWN")
+
+    reason_enum = None
+    if payload.reason:
+        try:
+            reason_enum = FeedbackReason(payload.reason)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"Invalid feedback reason '{payload.reason}'")
+
+    fb = Feedback(message_id=msg.id, rating=rating_enum, reason=reason_enum)
+    db.add(fb)
     db.commit()
-    return {"status": "recorded"}
+    return {"status": "recorded", "rating": rating_enum.value}

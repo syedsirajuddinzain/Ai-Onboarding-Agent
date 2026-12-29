@@ -3,6 +3,42 @@ from sqlalchemy import text, select
 
 logger = logging.getLogger("db_init")
 
+def _reconcile_embeddings_if_needed(db):
+    """If the container switched embedding backends (e.g. Render 512MB lightweight mode),
+    re-embed active current chunks cleanly so dense cosine distances stay aligned."""
+    from app.models.brain import BrainConfig
+    from app.models.documents import DocumentVersion, DocumentChunk
+    from app.rag.embeddings import get_embedding_provider, expected_embedding_signature
+
+    sig = expected_embedding_signature()
+    cfg = db.get(BrainConfig, "default")
+    if not cfg:
+        cfg = BrainConfig(id="default", embedding_signature=sig)
+        db.add(cfg)
+        db.commit()
+        return
+
+    if not cfg.embedding_signature or cfg.embedding_signature == sig:
+        if not cfg.embedding_signature:
+            cfg.embedding_signature = sig
+            db.commit()
+        return
+
+    chunks = db.scalars(
+        select(DocumentChunk)
+        .join(DocumentVersion, DocumentChunk.version_id == DocumentVersion.id)
+        .where(DocumentVersion.is_current.is_(True))
+    ).all()
+    if chunks:
+        logger.info("Re-aligning %d active document chunk embeddings to '%s'...", len(chunks), sig)
+        embedder = get_embedding_provider()
+        vectors = embedder.embed([c.content for c in chunks])
+        for chunk, vec in zip(chunks, vectors):
+            chunk.embedding = vec
+    cfg.embedding_signature = sig
+    db.commit()
+
+
 def init_database_sync():
     """Initializes database tables and seeds demo data in the background."""
     from app.database import engine, Base, SessionLocal
@@ -46,6 +82,7 @@ def init_database_sync():
             else:
                 logger.info("HRMS data already present in database.")
 
+            _reconcile_embeddings_if_needed(db)
             logger.info("Database initialization and seed verification complete.")
         finally:
             db.close()

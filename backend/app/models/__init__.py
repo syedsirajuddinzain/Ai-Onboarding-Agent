@@ -18,3 +18,4 @@ from app.models.hrms import (  # noqa
     CompanyAsset,
     PerformanceReview,
 )
+from app.models.brain import BrainConfig, AgentMemory  # noqa

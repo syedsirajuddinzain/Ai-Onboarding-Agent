@@ -22,20 +22,17 @@ def health(db: Session = Depends(get_db)):
 
 
 @router.get("/ai")
-def health_ai():
-    llm = get_llm_provider()
-    llm_ok = llm.health_check()
+def health_ai(db: Session = Depends(get_db)):
+    from app.brain.ladder import get_ladder_status
+    from app.rag.embeddings import embedding_backend_name
 
-    from app.rag.embeddings import get_embedding_provider, SentenceTransformerEmbedder
-
-    embedder = get_embedding_provider()
-    embedding_backend = "sentence-transformers" if isinstance(embedder, SentenceTransformerEmbedder) else "deterministic-fallback"
-
+    ladder = get_ladder_status(db)
+    ready_rungs = [r for r in ladder["rungs"] if r["status"] == "ready"]
     return {
-        "llm_provider": settings.LLM_PROVIDER,
-        "llm_connected": llm_ok,
-        "ollama_base_url": settings.OLLAMA_BASE_URL if settings.LLM_PROVIDER == "ollama" else None,
-        "ollama_model": settings.OLLAMA_MODEL if settings.LLM_PROVIDER == "ollama" else None,
-        "embedding_backend": embedding_backend,
+        "llm_provider": ladder["primary_provider"],
+        "llm_connected": bool(ready_rungs),
+        "ready_rungs": [f"{r['provider']}:{r['model']}" for r in ready_rungs[:5]],
+        "configured_providers": [k for k, v in ladder["providers"].items() if v.get("configured")],
+        "embedding_backend": embedding_backend_name(),
         "github_configured": github_configured(),
     }

@@ -25,18 +25,44 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRE_MINUTES: int = 60 * 12  # 12 hours
 
-    # --- LLM (Ollama, free & local by default) ---
+    # --- LLM (Ollama local + Ultron Multi-Provider Brain) ---
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "llama3.1:8b"
-    LLM_REQUEST_TIMEOUT_SECONDS: int = 60
+    ENABLE_LOCAL_OLLAMA: bool = False
+    LLM_REQUEST_TIMEOUT_SECONDS: int = 30
 
-    # Optional paid providers. Only used if explicitly enabled — the app
-    # must work with these left blank.
+    # Cloud & OpenAI-compatible Brain providers (configured via env or Admin UI)
+    BRAIN_PRIMARY_PROVIDER: str = "auto"  # auto | gemini | groq | xai | openai | openrouter | deepseek | custom | ollama
+    GEMINI_API_KEY: str = ""
+    GOOGLE_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+
+    GROQ_API_KEY: str = ""
+    GROQ_MODEL: str = "llama-3.3-70b-versatile"
+
+    XAI_API_KEY: str = ""
+    GROK_API_KEY: str = ""
+    XAI_MODEL: str = "grok-3-mini"
+
     OPENAI_API_KEY: str = ""
+    OPENAI_MODEL: str = "gpt-4o-mini"
+
     ANTHROPIC_API_KEY: str = ""
-    LLM_PROVIDER: str = "ollama"  # ollama | openai | anthropic
+
+    OPENROUTER_API_KEY: str = ""
+    OPENROUTER_MODEL: str = "meta-llama/llama-3.3-70b-instruct:free"
+
+    DEEPSEEK_API_KEY: str = ""
+    DEEPSEEK_MODEL: str = "deepseek-chat"
+
+    CUSTOM_LLM_BASE_URL: str = ""
+    CUSTOM_LLM_API_KEY: str = ""
+    CUSTOM_LLM_MODEL: str = ""
+
+    LLM_PROVIDER: str = "auto"  # auto | gemini | groq | xai | ollama | openai | anthropic
 
     # --- Embeddings (local, free) ---
+    EMBEDDING_BACKEND: str = "auto"  # auto | sentence-transformers | lightweight
     EMBEDDING_MODEL: str = "all-MiniLM-L6-v2"
     EMBEDDING_DIM: int = 384
 

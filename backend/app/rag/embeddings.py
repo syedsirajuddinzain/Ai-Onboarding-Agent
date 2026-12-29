@@ -121,6 +121,55 @@ class DeterministicFallbackEmbedder(EmbeddingProvider):
 
 
 _provider: EmbeddingProvider | None = None
+_provider_lock = __import__("threading").Lock()
+
+
+def _is_low_memory_container() -> bool:
+    """Detect constrained cloud containers (e.g. Render 512MB Free Tier) so PyTorch OOM kills are avoided."""
+    import os
+    if os.environ.get("RENDER"):
+        return True
+    for cgroup_file in (
+        "/sys/fs/cgroup/memory.max",
+        "/sys/fs/cgroup/memory/memory.limit_in_bytes",
+    ):
+        try:
+            with open(cgroup_file, "r", encoding="utf-8") as f:
+                raw = f.read().strip()
+            if raw.isdigit():
+                mb = int(raw) / (1024 * 1024)
+                if 0 < mb < 1100:
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def embedding_backend_name() -> str:
+    """Return active backend name without forcing a cold PyTorch model load on health checks."""
+    if _provider is not None:
+        return "sentence-transformers" if isinstance(_provider, SentenceTransformerEmbedder) else "lightweight-hash"
+    mode = (settings.EMBEDDING_BACKEND or "auto").strip().lower()
+    if mode == "lightweight" or (mode == "auto" and _is_low_memory_container()):
+        return "lightweight-hash"
+    return "sentence-transformers (warming)"
+
+
+def expected_embedding_signature() -> str:
+    """Compute target embedding signature without loading heavy PyTorch weights eagerly."""
+    mode = (settings.EMBEDDING_BACKEND or "auto").strip().lower()
+    if mode == "lightweight" or (mode == "auto" and _is_low_memory_container()):
+        return f"hash:{settings.EMBEDDING_DIM}"
+    if _provider is not None and not isinstance(_provider, SentenceTransformerEmbedder):
+        return f"hash:{settings.EMBEDDING_DIM}"
+    return f"st:{settings.EMBEDDING_MODEL}"
+
+
+def embedding_signature() -> str:
+    provider = get_embedding_provider()
+    if isinstance(provider, SentenceTransformerEmbedder):
+        return f"st:{settings.EMBEDDING_MODEL}"
+    return f"hash:{settings.EMBEDDING_DIM}"
 
 
 def get_embedding_provider() -> EmbeddingProvider:
@@ -128,16 +177,24 @@ def get_embedding_provider() -> EmbeddingProvider:
     if _provider is not None:
         return _provider
 
-    try:
-        _provider = SentenceTransformerEmbedder(settings.EMBEDDING_MODEL)
-        logger.info("Using SentenceTransformerEmbedder(%s)", settings.EMBEDDING_MODEL)
-    except Exception as exc:  # noqa: BLE001 - deliberately broad: any load failure -> fallback
-        logger.warning(
-            "sentence-transformers unavailable (%s). Falling back to the deterministic "
-            "hashing embedder. Retrieval will still work but relevance quality will be "
-            "lower than the real model. Install sentence-transformers and ensure the "
-            "model can download once to fix this.",
-            exc,
-        )
-        _provider = DeterministicFallbackEmbedder(settings.EMBEDDING_DIM)
-    return _provider
+    with _provider_lock:
+        if _provider is not None:
+            return _provider
+
+        mode = (settings.EMBEDDING_BACKEND or "auto").strip().lower()
+        if mode == "lightweight" or (mode == "auto" and _is_low_memory_container()):
+            logger.info("Using lightweight DeterministicFallbackEmbedder (low-memory cloud mode)")
+            _provider = DeterministicFallbackEmbedder(settings.EMBEDDING_DIM)
+            return _provider
+
+        try:
+            _provider = SentenceTransformerEmbedder(settings.EMBEDDING_MODEL)
+            logger.info("Using SentenceTransformerEmbedder(%s)", settings.EMBEDDING_MODEL)
+        except Exception as exc:  # noqa: BLE001 - deliberately broad: any load failure -> fallback
+            logger.warning(
+                "sentence-transformers unavailable (%s). Falling back to the deterministic "
+                "hashing embedder.",
+                exc,
+            )
+            _provider = DeterministicFallbackEmbedder(settings.EMBEDDING_DIM)
+        return _provider

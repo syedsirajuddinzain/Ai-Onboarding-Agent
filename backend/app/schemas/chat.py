@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class ChatRequest(BaseModel):
@@ -15,6 +15,8 @@ class SourceOut(BaseModel):
 
 
 class ChatResponse(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
     conversation_id: str
     message_id: str
     answer: str
@@ -22,6 +24,8 @@ class ChatResponse(BaseModel):
     confidence: float
     sources: list[SourceOut]
     tool_calls: list[dict] = []
+    engine_mode: str = "ultron-llm"
+    model_used: str = ""
 
 
 class MessageOut(BaseModel):

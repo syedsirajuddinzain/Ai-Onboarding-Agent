@@ -3,7 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, MessageSquare, GraduationCap, BookOpen, Ticket as TicketIcon,
   Hash, User, Users, FileText, HeartPulse, BarChart3, ShieldCheck, LogOut,
-  Calendar, Clock, CreditCard, Laptop, Network, Menu, X,
+  Calendar, Clock, CreditCard, Laptop, Network, Menu, X, Brain,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 
@@ -47,7 +47,15 @@ export default function Layout({ children }: { children: ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   const isPrivileged = user?.role === 'ADMIN' || user?.role === 'HR' || user?.role === 'MANAGER'
-  const nav = isPrivileged ? adminNav : employeeNav
+  const isAdminOrHr = user?.role === 'ADMIN' || user?.role === 'HR'
+  const baseNav = isPrivileged ? adminNav : employeeNav
+  const nav = isAdminOrHr
+    ? [
+        ...baseNav.slice(0, 2),
+        { to: '/brain-settings', label: 'AI Brain Setup', icon: Brain },
+        ...baseNav.slice(2),
+      ]
+    : baseNav
 
   function handleLogout() {
     logout()
