@@ -294,7 +294,7 @@ class GeminiRestClient:
 
     BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 
-    def __init__(self, *, api_key: str, model: str = "gemini-2.5-flash", timeout: float = 25.0):
+    def __init__(self, *, api_key: str, model: str = "gemini-3.1-flash-lite", timeout: float = 25.0):
         self.api_key = (api_key or "").strip()
         self.model = (model or "gemini-2.5-flash").strip()
         self.timeout = float(timeout)
@@ -326,8 +326,10 @@ class GeminiRestClient:
         with httpx.Client(timeout=timeout) as cl:
             resp = cl.post(
                 url,
-                params={"key": self.api_key},
-                headers={"Content-Type": "application/json"},
+                headers={
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": self.api_key,
+                },
                 json=body,
             )
             if resp.status_code >= 400:
@@ -416,7 +418,7 @@ class GeminiRestClient:
         except Exception as exc:
             msg = str(exc)
             low = msg.lower()
-            if "api_key_invalid" in low or "api key not valid" in low or "400" in msg:
+            if "api_key_invalid" in low or "api key not valid" in low or "401" in msg:
                 return False, "Gemini API key invalid."
             if "429" in msg or "resource_exhausted" in low:
                 return False, "Gemini quota exceeded (429)."

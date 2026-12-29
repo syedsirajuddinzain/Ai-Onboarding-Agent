@@ -25,7 +25,7 @@ export default function AiBrainPage() {
 
   const [primaryProvider, setPrimaryProvider] = useState('auto')
   const [geminiKey, setGeminiKey] = useState('')
-  const [geminiModel, setGeminiModel] = useState('gemini-2.5-flash')
+  const [geminiModel, setGeminiModel] = useState('gemini-3.1-flash-lite')
   const [groqKey, setGroqKey] = useState('')
   const [groqModel, setGroqModel] = useState('llama-3.3-70b-versatile')
   const [xaiKey, setXaiKey] = useState('')
@@ -48,7 +48,7 @@ export default function AiBrainPage() {
       setStatus(d)
       setPrimaryProvider(d.primary_provider || 'auto')
       setGeminiKey(d.providers.gemini?.masked_key || '')
-      setGeminiModel(d.providers.gemini?.model || 'gemini-2.5-flash')
+      setGeminiModel(d.providers.gemini?.model || 'gemini-3.1-flash-lite')
       setGroqKey(d.providers.groq?.masked_key || '')
       setGroqModel(d.providers.groq?.model || 'llama-3.3-70b-versatile')
       setXaiKey(d.providers.xai?.masked_key || '')

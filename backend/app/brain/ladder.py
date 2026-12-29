@@ -26,12 +26,15 @@ from app.models.brain import BrainConfig
 logger = logging.getLogger("app.brain.ladder")
 
 DEFAULT_GEMINI_LADDER: tuple[str, ...] = (
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
-    "gemini-2.0-flash-lite",
-    "gemini-flash-latest",
+    "gemini-3.1-flash-lite",
     "gemini-flash-lite-latest",
+    "gemini-flash-latest",
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3.6-flash",
+    "gemini-3.8-flash",
+    "gemini-3-flash-preview",
+    "gemini-2.5-flash",
 )
 
 DEFAULT_GROQ_LADDER: tuple[str, ...] = (
@@ -79,7 +82,7 @@ class NoModelError(RuntimeError):
 class RuntimeBrainSettings:
     primary_provider: str = "auto"
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.1-flash-lite"
     groq_api_key: str = ""
     groq_model: str = "llama-3.3-70b-versatile"
     xai_api_key: str = ""
@@ -123,7 +126,7 @@ def load_runtime_settings(db: Session | None = None) -> RuntimeBrainSettings:
     cfg = RuntimeBrainSettings(
         primary_provider=primary,
         gemini_api_key=pick(row.gemini_api_key if row else None, s.GEMINI_API_KEY, s.GOOGLE_API_KEY),
-        gemini_model=pick(row.gemini_model if row else None, s.GEMINI_MODEL, "gemini-2.5-flash"),
+        gemini_model=pick(row.gemini_model if row else None, s.GEMINI_MODEL, "gemini-3.1-flash-lite"),
         groq_api_key=pick(row.groq_api_key if row else None, s.GROQ_API_KEY),
         groq_model=pick(row.groq_model if row else None, s.GROQ_MODEL, "llama-3.3-70b-versatile"),
         xai_api_key=pick(row.xai_api_key if row else None, s.XAI_API_KEY, s.GROK_API_KEY),

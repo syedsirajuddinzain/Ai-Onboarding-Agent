@@ -26,7 +26,7 @@ class BrainConfig(Base):
     primary_provider: Mapped[str] = mapped_column(String(40), default="auto")
 
     gemini_api_key: Mapped[str] = mapped_column(Text, default="")
-    gemini_model: Mapped[str] = mapped_column(String(120), default="gemini-2.5-flash")
+    gemini_model: Mapped[str] = mapped_column(String(120), default="gemini-3.1-flash-lite")
 
     groq_api_key: Mapped[str] = mapped_column(Text, default="")
     groq_model: Mapped[str] = mapped_column(String(120), default="llama-3.3-70b-versatile")

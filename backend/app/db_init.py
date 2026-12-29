@@ -18,6 +18,10 @@ def _reconcile_embeddings_if_needed(db):
         db.commit()
         return
 
+    if cfg.gemini_model == "gemini-2.5-flash" and not cfg.gemini_api_key:
+        cfg.gemini_model = "gemini-3.1-flash-lite"
+        db.commit()
+
     if not cfg.embedding_signature or cfg.embedding_signature == sig:
         if not cfg.embedding_signature:
             cfg.embedding_signature = sig

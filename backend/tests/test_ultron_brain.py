@@ -118,7 +118,7 @@ def test_ladder_failover_and_cooldown(monkeypatch):
     cfg = ladder.RuntimeBrainSettings(
         primary_provider="auto",
         gemini_api_key="AIzaFakeKey1",
-        gemini_model="gemini-2.5-flash",
+        gemini_model="gemini-3.1-flash-lite",
         groq_api_key="gsk_FakeKey1",
         groq_model="llama-3.3-70b-versatile",
         xai_api_key="xai-FakeKey1",
@@ -129,7 +129,7 @@ def test_ladder_failover_and_cooldown(monkeypatch):
 
     def fake_gemini_complete(self, **kwargs):
         calls_seen.append(f"gemini:{self.model}")
-        if self.model == "gemini-2.5-flash":
+        if self.model == "gemini-3.1-flash-lite":
             raise RuntimeError("429 RESOURCE_EXHAUSTED quota")
         return "Answered by fallback Gemini", []
 
@@ -142,13 +142,13 @@ def test_ladder_failover_and_cooldown(monkeypatch):
         cfg=cfg,
     )
     assert res["text"] == "Answered by fallback Gemini"
-    assert res["model"] == "gemini-2.5-flash-lite"
-    assert calls_seen == ["gemini:gemini-2.5-flash", "gemini:gemini-2.5-flash-lite"]
+    assert res["model"] == "gemini-flash-lite-latest"
+    assert calls_seen == ["gemini:gemini-3.1-flash-lite", "gemini:gemini-flash-lite-latest"]
 
-    # Second call must skip cooled-down gemini-2.5-flash directly
+    # Second call must skip cooled-down gemini-3.1-flash-lite directly
     calls_seen.clear()
     ladder.ask_brain(system="sys", turns=[{"role": "user", "text": "hi"}], tool_decls=None, cfg=cfg)
-    assert calls_seen == ["gemini:gemini-2.5-flash-lite"]
+    assert calls_seen == ["gemini:gemini-flash-lite-latest"]
 
 
 def test_employee_and_manager_actions_end_to_end():

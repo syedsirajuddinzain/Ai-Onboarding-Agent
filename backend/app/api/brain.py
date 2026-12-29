@@ -103,7 +103,7 @@ def update_brain_config(
 
     _update_key("gemini_api_key", payload.gemini_api_key)
     if payload.gemini_model is not None:
-        row.gemini_model = payload.gemini_model.strip() or "gemini-2.5-flash"
+        row.gemini_model = payload.gemini_model.strip() or "gemini-3.1-flash-lite"
 
     _update_key("groq_api_key", payload.groq_api_key)
     if payload.groq_model is not None:
@@ -160,7 +160,7 @@ def probe_brain_provider(
 
     if p == "gemini":
         key = _pick_key(payload.api_key, cfg.gemini_api_key)
-        model = (payload.model or cfg.gemini_model or "gemini-2.5-flash").strip()
+        model = (payload.model or cfg.gemini_model or "gemini-3.1-flash-lite").strip()
         ok, message = GeminiRestClient(api_key=key, model=model).probe()
         return {"ok": ok, "provider": p, "model": model, "message": message}
 
