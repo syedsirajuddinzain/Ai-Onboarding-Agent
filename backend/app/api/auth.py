@@ -14,9 +14,23 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 @router.post("/login", response_model=TokenResponse)
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
-    user = db.scalar(select(User).where(User.email == payload.email))
+    clean_email = (payload.email or "").strip().lower()
+    try:
+        user = db.scalar(select(User).where(User.email == clean_email))
+    except Exception:
+        db.rollback()
+        # Handle race condition if user clicks Sign In immediately while background init_database_sync is creating tables
+        from app.db_init import init_database_sync
+        init_database_sync()
+        user = db.scalar(select(User).where(User.email == clean_email))
+
+    if user is None and db.scalar(select(User).limit(1)) is None:
+        from app.db_init import init_database_sync
+        init_database_sync()
+        user = db.scalar(select(User).where(User.email == clean_email))
+
     if not user or not verify_password(payload.password, user.hashed_password):
-        log_action(db, user=None, action="LOGIN_FAILED", resource=payload.email, success=False)
+        log_action(db, user=None, action="LOGIN_FAILED", resource=clean_email, success=False)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is deactivated")

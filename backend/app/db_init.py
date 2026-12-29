@@ -1,7 +1,10 @@
 import logging
+import threading
 from sqlalchemy import text, select
 
 logger = logging.getLogger("db_init")
+_init_lock = threading.Lock()
+_last_error: str = ""
 
 def _reconcile_embeddings_if_needed(db):
     """If the container switched embedding backends (e.g. Render 512MB lightweight mode),
@@ -44,7 +47,8 @@ def _reconcile_embeddings_if_needed(db):
 
 
 def init_database_sync():
-    """Initializes database tables and seeds demo data in the background."""
+    """Initializes database tables and seeds demo data safely under a lock."""
+    global _last_error
     from app.database import engine, Base, SessionLocal
     from app.models.org import User
     from app.models.documents import Document
@@ -52,48 +56,51 @@ def init_database_sync():
     from app.seed import seed
     from app.seed_hrms import seed_hrms_data
 
-    logger.info("Attempting database connection and pgvector check...")
-    try:
-        with engine.connect() as conn:
-            conn.execute(text("SELECT 1"))
-            try:
-                conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
-                conn.commit()
-                logger.info("pgvector extension verified.")
-            except Exception as ext_err:
-                logger.warning("Could not auto-create vector extension (may already exist or need admin): %s", ext_err)
-
-        logger.info("Ensuring database tables exist...")
-        Base.metadata.create_all(bind=engine)
-
-        db = SessionLocal()
+    with _init_lock:
+        logger.info("Attempting database connection and pgvector check...")
         try:
-            has_users = db.scalar(select(User).limit(1))
-            has_docs = db.scalar(select(Document).limit(1))
-            has_hrms = db.scalar(select(LeaveType).limit(1))
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+                try:
+                    conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
+                    conn.commit()
+                    logger.info("pgvector extension verified.")
+                except Exception as ext_err:
+                    logger.warning("Could not auto-create vector extension (may already exist or need admin): %s", ext_err)
 
-            logger.info("Database check: has_users=%s, has_docs=%s, has_hrms=%s", bool(has_users), bool(has_docs), bool(has_hrms))
+            logger.info("Ensuring database tables exist...")
+            Base.metadata.create_all(bind=engine)
 
-            if not has_users or not has_docs:
-                logger.info("Seeding core demo employees and documents (idempotent)...")
-                seed()
-            else:
-                logger.info("Users and documents already present in database.")
+            db = SessionLocal()
+            try:
+                has_users = db.scalar(select(User).limit(1))
+                has_docs = db.scalar(select(Document).limit(1))
+                has_hrms = db.scalar(select(LeaveType).limit(1))
 
-            if not has_hrms:
-                logger.info("Seeding HRMS data (leaves, attendance, payroll, assets)...")
-                seed_hrms_data()
-            else:
-                logger.info("HRMS data already present in database.")
+                logger.info("Database check: has_users=%s, has_docs=%s, has_hrms=%s", bool(has_users), bool(has_docs), bool(has_hrms))
 
-            _reconcile_embeddings_if_needed(db)
-            logger.info("Database initialization and seed verification complete.")
-        finally:
-            db.close()
-    except Exception as e:
-        logger.warning(
-            "Could not connect to or initialize PostgreSQL database: %s\n"
-            "--> If you are deployed on Render, add the 'DATABASE_URL' environment variable in your Render settings.",
-            e
-        )
+                if not has_users or not has_docs:
+                    logger.info("Seeding core demo employees and documents (idempotent)...")
+                    seed()
+                else:
+                    logger.info("Users and documents already present in database.")
+
+                if not has_hrms:
+                    logger.info("Seeding HRMS data (leaves, attendance, payroll, assets)...")
+                    seed_hrms_data()
+                else:
+                    logger.info("HRMS data already present in database.")
+
+                _reconcile_embeddings_if_needed(db)
+                _last_error = ""
+                logger.info("Database initialization and seed verification complete.")
+            finally:
+                db.close()
+        except Exception as e:
+            _last_error = str(e)
+            logger.warning(
+                "Could not connect to or initialize PostgreSQL database: %s\n"
+                "--> If you are deployed on Render, add the 'DATABASE_URL' environment variable in your Render settings.",
+                e
+            )
 

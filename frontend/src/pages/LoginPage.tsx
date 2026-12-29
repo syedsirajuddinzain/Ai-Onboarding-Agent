@@ -21,10 +21,20 @@ export default function LoginPage() {
     e.preventDefault()
     setError(null)
     try {
-      await login(email, password)
+      await login(email.trim(), password)
       navigate('/dashboard')
-    } catch {
-      setError('Invalid email or password.')
+    } catch (err: any) {
+      const status = err?.response?.status
+      const detail = err?.response?.data?.detail
+      if (status === 401) {
+        setError(detail || 'Invalid email or password.')
+      } else if (status === 502 || status === 503 || status === 504) {
+        setError(detail || 'Backend/database is waking up or not connected yet. Wait 30s and retry (or check Render DATABASE_URL).')
+      } else if (detail) {
+        setError(String(detail))
+      } else {
+        setError(`Unable to reach login server (${err?.message || 'network error'}).`)
+      }
     }
   }
 
